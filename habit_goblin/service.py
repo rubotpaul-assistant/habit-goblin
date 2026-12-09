@@ -1,0 +1,182 @@
+"""Owner-scoped Habit application service shared by every adapter."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+from uuid import uuid4
+
+from habit_goblin.domain import (
+    Cadence,
+    CadenceRevision,
+    Habit,
+    HabitPatch,
+    HabitState,
+    LifecycleEvent,
+    Transition,
+    TransitionResult,
+)
+from habit_goblin.errors import (
+    ConflictError,
+    ErrorCode,
+    ForbiddenError,
+    NotFoundError,
+    ValidationError,
+)
+
+if TYPE_CHECKING:
+    from datetime import date, datetime
+
+    from habit_goblin.repository import HabitRepository
+
+
+class HabitService:
+    """Enforce Habit invariants independently of HTTP, MCP, or Adepthood."""
+
+    def __init__(self, repository: HabitRepository) -> None:
+        self._repository = repository
+
+    def create_habit(
+        self,
+        *,
+        owner_id: str,
+        name: str,
+        start_date: date,
+        cadence: Cadence,
+        intention: str | None = None,
+        smallest_completion_unit: float = 1.0,
+    ) -> Habit:
+        """Create a service-owned Habit and its initial cadence revision."""
+        clean_owner = owner_id.strip()
+        clean_name = name.strip()
+        if not clean_owner or not clean_name:
+            raise ValidationError(ErrorCode.HABIT_CREATE_INVALID)
+        self._validate_smallest_unit(smallest_completion_unit)
+        habit = Habit(
+            id=str(uuid4()),
+            owner_id=clean_owner,
+            name=clean_name,
+            intention=intention,
+            start_date=start_date,
+            cadence=cadence,
+            smallest_completion_unit=smallest_completion_unit,
+        )
+        self._repository.add_habit(habit)
+        self._repository.add_cadence_revision(
+            CadenceRevision(habit_id=habit.id, effective_on=start_date, cadence=cadence)
+        )
+        return habit
+
+    def get_habit(self, *, owner_id: str, habit_id: str) -> Habit:
+        """Load one Habit and enforce owner isolation."""
+        habit = self._repository.get_habit(habit_id)
+        if habit is None:
+            raise NotFoundError(ErrorCode.HABIT_NOT_FOUND)
+        if habit.owner_id != owner_id:
+            raise ForbiddenError(ErrorCode.HABIT_FORBIDDEN)
+        return habit
+
+    def patch_habit(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        patch: HabitPatch,
+        today: date,
+    ) -> Habit:
+        """Apply an atomic scalar edit and optional future cadence revision."""
+        habit = self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        if patch.name is not None:
+            clean_name = patch.name.strip()
+            if not clean_name:
+                raise ValidationError(ErrorCode.HABIT_NAME_EMPTY)
+            habit.name = clean_name
+        if patch.intention is not None:
+            habit.intention = patch.intention
+        if patch.end_date is not None:
+            if patch.end_date < habit.start_date:
+                raise ValidationError(ErrorCode.HABIT_END_BEFORE_START)
+            habit.end_date = patch.end_date
+        if patch.review_date is not None:
+            habit.review_date = patch.review_date
+        if patch.smallest_completion_unit is not None:
+            self._validate_smallest_unit(patch.smallest_completion_unit)
+            habit.smallest_completion_unit = patch.smallest_completion_unit
+        self._apply_cadence_patch(habit=habit, patch=patch, today=today)
+        self._repository.save_habit(habit)
+        return habit
+
+    def transition_habit(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        transition: Transition,
+        now: datetime,
+    ) -> TransitionResult:
+        """Apply an idempotent transition and retain real transition history."""
+        habit = self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        if transition is Transition.PAUSE:
+            if habit.state is HabitState.PAUSED:
+                return TransitionResult(habit=habit, changed=False)
+            if habit.state is HabitState.ARCHIVED:
+                raise ConflictError(ErrorCode.ARCHIVED_HABIT_CANNOT_PAUSE)
+            habit.state = HabitState.PAUSED
+            habit.paused_at = now
+        elif transition is Transition.RESUME:
+            if habit.state is HabitState.ACTIVE:
+                return TransitionResult(habit=habit, changed=False)
+            if habit.state is HabitState.ARCHIVED:
+                raise ConflictError(ErrorCode.ARCHIVED_HABIT_CANNOT_RESUME)
+            habit.state = HabitState.ACTIVE
+            habit.paused_at = None
+        else:
+            if habit.state is HabitState.ARCHIVED:
+                return TransitionResult(habit=habit, changed=False)
+            habit.state = HabitState.ARCHIVED
+            habit.archived_at = now
+            habit.paused_at = None
+        self._repository.save_habit(habit)
+        self._repository.add_lifecycle_event(
+            LifecycleEvent(habit_id=habit.id, transition=transition, occurred_at=now)
+        )
+        return TransitionResult(habit=habit, changed=True)
+
+    def cadence_history(self, *, owner_id: str, habit_id: str) -> list[CadenceRevision]:
+        """Return effective-dated cadence history for an owned Habit."""
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        return self._repository.cadence_history(habit_id)
+
+    def lifecycle_history(
+        self, *, owner_id: str, habit_id: str
+    ) -> list[LifecycleEvent]:
+        """Return real lifecycle transitions for an owned Habit."""
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        return self._repository.lifecycle_history(habit_id)
+
+    def _apply_cadence_patch(
+        self, *, habit: Habit, patch: HabitPatch, today: date
+    ) -> None:
+        if (patch.cadence is None) != (patch.cadence_effective_on is None):
+            raise ValidationError(ErrorCode.CADENCE_PATCH_INCOMPLETE)
+        if patch.cadence is None or patch.cadence_effective_on is None:
+            return
+        if patch.cadence_effective_on <= today:
+            raise ValidationError(ErrorCode.CADENCE_REVISION_NOT_FUTURE)
+        existing_dates = {
+            revision.effective_on
+            for revision in self._repository.cadence_history(habit.id)
+        }
+        if patch.cadence_effective_on in existing_dates:
+            raise ConflictError(ErrorCode.CADENCE_REVISION_CONFLICT)
+        self._repository.add_cadence_revision(
+            CadenceRevision(
+                habit_id=habit.id,
+                effective_on=patch.cadence_effective_on,
+                cadence=patch.cadence,
+            )
+        )
+
+    @staticmethod
+    def _validate_smallest_unit(value: float) -> None:
+        if value <= 0:
+            raise ValidationError(ErrorCode.SMALLEST_UNIT_INVALID)

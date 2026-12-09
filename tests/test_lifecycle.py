@@ -1,0 +1,316 @@
+"""Acceptance tests for the independent Habit Goblin domain service."""
+
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+
+from habit_goblin.domain import Cadence, HabitPatch, HabitState, Transition
+from habit_goblin.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationError,
+)
+from habit_goblin.repository import InMemoryHabitRepository
+from habit_goblin.service import HabitService
+
+
+@pytest.fixture
+def service() -> HabitService:
+    """Create a service with isolated service-owned storage."""
+    return HabitService(InMemoryHabitRepository())
+
+
+def test_create_assigns_service_id_and_owner(service: HabitService) -> None:
+    habit = service.create_habit(
+        owner_id="adepthood:user:42",
+        name="Morning walk",
+        intention="Meet the morning gently",
+        start_date=date(2026, 12, 9),
+        smallest_completion_unit=1,
+        cadence=Cadence.daily(target=15, target_unit="minutes"),
+    )
+
+    assert habit.id
+    assert habit.owner_id == "adepthood:user:42"
+    assert habit.state is HabitState.ACTIVE
+
+
+def test_owner_isolation_does_not_expose_habit(service: HabitService) -> None:
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Read",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="pages"),
+    )
+
+    with pytest.raises(ForbiddenError):
+        service.get_habit(owner_id="owner-b", habit_id=habit.id)
+
+
+def test_future_cadence_revision_preserves_history(service: HabitService) -> None:
+    today = date(2026, 12, 9)
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=today,
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+    revised = Cadence.weekly(
+        target=3,
+        target_unit="sessions",
+        days_of_week=("Mon", "Wed", "Fri"),
+    )
+
+    service.patch_habit(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        patch=HabitPatch(
+            cadence=revised,
+            cadence_effective_on=today + timedelta(days=7),
+        ),
+        today=today,
+    )
+
+    history = service.cadence_history(owner_id="owner-a", habit_id=habit.id)
+    assert [revision.cadence for revision in history] == [habit.cadence, revised]
+    assert history[0].effective_on == today
+    assert history[1].effective_on == today + timedelta(days=7)
+
+
+def test_cadence_revision_must_be_future_effective(service: HabitService) -> None:
+    today = date(2026, 12, 9)
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=today,
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+
+    with pytest.raises(ValidationError):
+        service.patch_habit(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            patch=HabitPatch(
+                cadence=Cadence.daily(target=20, target_unit="minutes"),
+                cadence_effective_on=today,
+            ),
+            today=today,
+        )
+
+
+def test_transitions_are_idempotent_and_history_preserving(
+    service: HabitService,
+) -> None:
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Meditate",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+    pause_at = datetime(2026, 12, 9, 18, tzinfo=UTC)
+
+    first = service.transition_habit(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        transition=Transition.PAUSE,
+        now=pause_at,
+    )
+    repeated = service.transition_habit(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        transition=Transition.PAUSE,
+        now=pause_at + timedelta(minutes=1),
+    )
+
+    assert first.changed
+    assert not repeated.changed
+    assert repeated.habit.state is HabitState.PAUSED
+    assert len(service.lifecycle_history(owner_id="owner-a", habit_id=habit.id)) == 1
+
+
+def test_archived_habit_cannot_resume(service: HabitService) -> None:
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Stretch",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=5, target_unit="minutes"),
+    )
+    now = datetime(2026, 12, 9, 18, tzinfo=UTC)
+    service.transition_habit(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        transition=Transition.ARCHIVE,
+        now=now,
+    )
+
+    with pytest.raises(ConflictError):
+        service.transition_habit(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            transition=Transition.RESUME,
+            now=now + timedelta(days=1),
+        )
+
+
+def test_patch_updates_scalar_fields_atomically(service: HabitService) -> None:
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Read",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="pages"),
+    )
+
+    updated = service.patch_habit(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        patch=HabitPatch(
+            name=" Read deeply ",
+            intention="Make room for wonder",
+            end_date=date(2027, 1, 9),
+            review_date=date(2026, 12, 23),
+            smallest_completion_unit=0.5,
+        ),
+        today=date(2026, 12, 9),
+    )
+
+    assert updated.name == "Read deeply"
+    assert updated.intention == "Make room for wonder"
+    assert updated.end_date == date(2027, 1, 9)
+    assert updated.review_date == date(2026, 12, 23)
+    assert updated.smallest_completion_unit == 0.5
+
+
+def test_invalid_cadence_target_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="cadence_target_invalid"):
+        Cadence.daily(target=0, target_unit="minutes")
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda: Cadence(
+            target=1,
+            target_unit="session",
+            frequency_unit="yearly",
+        ),
+        lambda: Cadence.weekly(
+            target=1,
+            target_unit="session",
+            days_of_week=(),
+        ),
+        lambda: Cadence.weekly(
+            target=1,
+            target_unit="session",
+            days_of_week=("Mon", "Mon"),
+        ),
+        lambda: Cadence(
+            target=1,
+            target_unit="session",
+            frequency_unit="per_day",
+            days_of_week=("Mon",),
+        ),
+    ],
+)
+def test_invalid_cadence_shapes_are_rejected(factory: Callable[[], Cadence]) -> None:
+    with pytest.raises(ValidationError):
+        factory()
+
+
+def test_invalid_create_and_patch_values_are_rejected(service: HabitService) -> None:
+    with pytest.raises(ValidationError):
+        service.create_habit(
+            owner_id=" ",
+            name="Read",
+            start_date=date(2026, 12, 9),
+            cadence=Cadence.daily(target=1, target_unit="page"),
+        )
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Read",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=1, target_unit="page"),
+    )
+    for patch in (
+        HabitPatch(name=" "),
+        HabitPatch(end_date=date(2026, 12, 8)),
+        HabitPatch(smallest_completion_unit=0),
+        HabitPatch(cadence=Cadence.daily(target=2, target_unit="pages")),
+    ):
+        with pytest.raises(ValidationError):
+            service.patch_habit(
+                owner_id="owner-a",
+                habit_id=habit.id,
+                patch=patch,
+                today=date(2026, 12, 9),
+            )
+
+
+def test_missing_habit_is_not_found(service: HabitService) -> None:
+    with pytest.raises(NotFoundError):
+        service.get_habit(owner_id="owner-a", habit_id="missing")
+
+
+def test_resume_archive_and_duplicate_revision_paths(service: HabitService) -> None:
+    today = date(2026, 12, 9)
+    now = datetime(2026, 12, 9, 18, tzinfo=UTC)
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=today,
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+    service.transition_habit(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        transition=Transition.PAUSE,
+        now=now,
+    )
+    resumed = service.transition_habit(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        transition=Transition.RESUME,
+        now=now + timedelta(hours=1),
+    )
+    repeated_resume = service.transition_habit(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        transition=Transition.RESUME,
+        now=now + timedelta(hours=2),
+    )
+    archived = service.transition_habit(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        transition=Transition.ARCHIVE,
+        now=now + timedelta(days=1),
+    )
+    repeated_archive = service.transition_habit(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        transition=Transition.ARCHIVE,
+        now=now + timedelta(days=2),
+    )
+    assert resumed.changed
+    assert not repeated_resume.changed
+    assert archived.changed
+    assert not repeated_archive.changed
+
+    effective_on = today + timedelta(days=7)
+    patch = HabitPatch(
+        cadence=Cadence.daily(target=20, target_unit="minutes"),
+        cadence_effective_on=effective_on,
+    )
+    service.patch_habit(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        patch=patch,
+        today=today,
+    )
+    with pytest.raises(ConflictError):
+        service.patch_habit(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            patch=patch,
+            today=today,
+        )

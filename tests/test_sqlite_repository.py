@@ -1,0 +1,112 @@
+"""Persistence compatibility tests for the service-owned SQLite repository."""
+
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+from habit_goblin.domain import Cadence, HabitPatch, Transition
+from habit_goblin.repository import SqliteHabitRepository
+from habit_goblin.service import HabitService
+
+
+def _service(database: Path) -> tuple[HabitService, SqliteHabitRepository]:
+    repository = SqliteHabitRepository(database)
+    return HabitService(repository), repository
+
+
+def test_habit_history_survives_repository_restart(tmp_path: Path) -> None:
+    database = tmp_path / "habit-goblin.sqlite3"
+    service, repository = _service(database)
+    habit = service.create_habit(
+        owner_id="adepthood:user:42",
+        name="Morning walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=15, target_unit="minutes"),
+    )
+    service.patch_habit(
+        owner_id=habit.owner_id,
+        habit_id=habit.id,
+        patch=HabitPatch(
+            cadence=Cadence.weekly(
+                target=3,
+                target_unit="sessions",
+                days_of_week=("Mon", "Wed", "Fri"),
+            ),
+            cadence_effective_on=date(2026, 12, 16),
+        ),
+        today=date(2026, 12, 9),
+    )
+    service.transition_habit(
+        owner_id=habit.owner_id,
+        habit_id=habit.id,
+        transition=Transition.PAUSE,
+        now=datetime(2026, 12, 9, 18, tzinfo=UTC),
+    )
+    repository.close()
+
+    restarted, restarted_repository = _service(database)
+    loaded = restarted.get_habit(owner_id=habit.owner_id, habit_id=habit.id)
+
+    assert loaded.name == "Morning walk"
+    assert loaded.state.value == "paused"
+    assert (
+        len(restarted.cadence_history(owner_id=habit.owner_id, habit_id=habit.id)) == 2
+    )
+    assert (
+        len(restarted.lifecycle_history(owner_id=habit.owner_id, habit_id=habit.id))
+        == 1
+    )
+    restarted_repository.close()
+
+
+def test_schema_initialization_is_idempotent(tmp_path: Path) -> None:
+    database = tmp_path / "habit-goblin.sqlite3"
+    first = SqliteHabitRepository(database)
+    first.close()
+    second = SqliteHabitRepository(database)
+
+    assert second.get_habit("missing") is None
+    second.close()
+
+
+def test_scalar_fields_and_archive_state_survive_restart(tmp_path: Path) -> None:
+    database = tmp_path / "habit-goblin.sqlite3"
+    with SqliteHabitRepository(database) as repository:
+        service = HabitService(repository)
+        habit = service.create_habit(
+            owner_id="owner-a",
+            name="Read",
+            intention="Make room for wonder",
+            start_date=date(2026, 12, 9),
+            cadence=Cadence.daily(target=10, target_unit="pages"),
+        )
+        habit.integration_metadata["adepthood_stage"] = "Orange"
+        repository.save_habit(habit)
+        service.patch_habit(
+            owner_id=habit.owner_id,
+            habit_id=habit.id,
+            patch=HabitPatch(
+                end_date=date(2027, 1, 9),
+                review_date=date(2026, 12, 23),
+                smallest_completion_unit=0.5,
+            ),
+            today=date(2026, 12, 9),
+        )
+        archived_at = datetime(2026, 12, 10, 18, tzinfo=UTC)
+        service.transition_habit(
+            owner_id=habit.owner_id,
+            habit_id=habit.id,
+            transition=Transition.ARCHIVE,
+            now=archived_at,
+        )
+
+    with SqliteHabitRepository(database) as restarted_repository:
+        restarted = HabitService(restarted_repository)
+        loaded = restarted.get_habit(owner_id=habit.owner_id, habit_id=habit.id)
+
+        assert loaded.intention == "Make room for wonder"
+        assert loaded.end_date == date(2027, 1, 9)
+        assert loaded.review_date == date(2026, 12, 23)
+        assert loaded.smallest_completion_unit == 0.5
+        assert loaded.archived_at == archived_at
+        assert loaded.paused_at is None
+        assert loaded.integration_metadata == {"adepthood_stage": "Orange"}

@@ -1,0 +1,151 @@
+"""Transport-agnostic Habit Goblin domain values and entities."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+from math import isfinite
+from typing import TYPE_CHECKING
+
+from habit_goblin.errors import ErrorCode, ValidationError
+
+if TYPE_CHECKING:
+    from datetime import date, datetime
+
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def _validate_cadence_units(*, target_unit: str, frequency_unit: str) -> None:
+    if not target_unit.strip():
+        raise ValidationError(ErrorCode.CADENCE_TARGET_UNIT_REQUIRED)
+    if frequency_unit not in {"per_day", "per_week"}:
+        raise ValidationError(ErrorCode.CADENCE_FREQUENCY_UNIT_INVALID)
+
+
+def _validate_cadence_days(
+    *, frequency_unit: str, days_of_week: tuple[str, ...]
+) -> None:
+    invalid = set(days_of_week).difference(WEEKDAYS)
+    if invalid or len(set(days_of_week)) != len(days_of_week):
+        raise ValidationError(ErrorCode.CADENCE_WEEKDAYS_INVALID)
+    if frequency_unit == "per_week" and not days_of_week:
+        raise ValidationError(ErrorCode.CADENCE_WEEKDAYS_REQUIRED)
+    if frequency_unit == "per_day" and days_of_week:
+        raise ValidationError(ErrorCode.CADENCE_WEEKDAYS_NOT_ALLOWED)
+
+
+class HabitState(StrEnum):
+    """User-controlled lifecycle states."""
+
+    ACTIVE = "active"
+    PAUSED = "paused"
+    ARCHIVED = "archived"
+
+
+class Transition(StrEnum):
+    """Explicit lifecycle commands."""
+
+    PAUSE = "pause"
+    RESUME = "resume"
+    ARCHIVE = "archive"
+
+
+@dataclass(frozen=True, slots=True)
+class Cadence:
+    """A complete recurrence snapshot, independent of any transport."""
+
+    target: float
+    target_unit: str
+    frequency_unit: str
+    days_of_week: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isfinite(self.target) or self.target <= 0:
+            raise ValidationError(ErrorCode.CADENCE_TARGET_INVALID)
+        _validate_cadence_units(
+            target_unit=self.target_unit,
+            frequency_unit=self.frequency_unit,
+        )
+        _validate_cadence_days(
+            frequency_unit=self.frequency_unit,
+            days_of_week=self.days_of_week,
+        )
+
+    @classmethod
+    def daily(cls, *, target: float, target_unit: str) -> Cadence:
+        """Build a daily cadence."""
+        return cls(target=target, target_unit=target_unit, frequency_unit="per_day")
+
+    @classmethod
+    def weekly(
+        cls,
+        *,
+        target: float,
+        target_unit: str,
+        days_of_week: tuple[str, ...],
+    ) -> Cadence:
+        """Build a weekly cadence with explicit local weekdays."""
+        return cls(
+            target=target,
+            target_unit=target_unit,
+            frequency_unit="per_week",
+            days_of_week=days_of_week,
+        )
+
+
+@dataclass(slots=True)
+class Habit:
+    """The Habit Goblin system-of-record entity."""
+
+    id: str
+    owner_id: str
+    name: str
+    start_date: date
+    cadence: Cadence
+    intention: str | None = None
+    end_date: date | None = None
+    review_date: date | None = None
+    smallest_completion_unit: float = 1.0
+    state: HabitState = HabitState.ACTIVE
+    paused_at: datetime | None = None
+    archived_at: datetime | None = None
+    integration_metadata: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class HabitPatch:
+    """Validated fields that may change after creation."""
+
+    name: str | None = None
+    intention: str | None = None
+    end_date: date | None = None
+    review_date: date | None = None
+    smallest_completion_unit: float | None = None
+    cadence: Cadence | None = None
+    cadence_effective_on: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CadenceRevision:
+    """One effective-dated cadence snapshot."""
+
+    habit_id: str
+    effective_on: date
+    cadence: Cadence
+
+
+@dataclass(frozen=True, slots=True)
+class LifecycleEvent:
+    """One real lifecycle transition."""
+
+    habit_id: str
+    transition: Transition
+    occurred_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class TransitionResult:
+    """Transition result including idempotency information."""
+
+    habit: Habit
+    changed: bool
