@@ -1,2 +1,4 @@
 # Runtime dependencies
-# Add your production dependencies here
+fastapi>=0.166.0,<0.167.0
+mcp>=2.3.0,<2.4.0
+uvicorn>=0.40.0,<0.41.0
