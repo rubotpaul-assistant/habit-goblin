@@ -25,28 +25,28 @@ if TYPE_CHECKING:
 class HabitRepository(Protocol):
     """Persistence operations required by the application service."""
 
-    def add_habit(self, habit: Habit) -> None:
-        """Persist a newly created Habit."""
+    def create_habit(self, habit: Habit, revision: CadenceRevision) -> None:
+        """Atomically persist a Habit and its initial cadence revision."""
         ...
 
     def get_habit(self, habit_id: str) -> Habit | None:
         """Load a Habit by its service-owned identifier."""
         ...
 
-    def save_habit(self, habit: Habit) -> None:
-        """Persist changes to an existing Habit."""
+    def save_habit(
+        self,
+        habit: Habit,
+        cadence_revision: CadenceRevision | None = None,
+    ) -> None:
+        """Atomically persist a Habit and optional cadence revision."""
         ...
 
-    def add_cadence_revision(self, revision: CadenceRevision) -> None:
-        """Append one effective-dated cadence snapshot."""
+    def save_transition(self, habit: Habit, event: LifecycleEvent) -> None:
+        """Atomically persist lifecycle state and its history event."""
         ...
 
     def cadence_history(self, habit_id: str) -> list[CadenceRevision]:
         """Return cadence snapshots in effective order."""
-        ...
-
-    def add_lifecycle_event(self, event: LifecycleEvent) -> None:
-        """Append one real lifecycle transition."""
         ...
 
     def lifecycle_history(self, habit_id: str) -> list[LifecycleEvent]:
@@ -62,24 +62,32 @@ class InMemoryHabitRepository:
         self._cadences: dict[str, list[CadenceRevision]] = {}
         self._events: dict[str, list[LifecycleEvent]] = {}
 
-    def add_habit(self, habit: Habit) -> None:
+    def create_habit(self, habit: Habit, revision: CadenceRevision) -> None:
         self._habits[habit.id] = deepcopy(habit)
+        self._cadences.setdefault(revision.habit_id, []).append(deepcopy(revision))
 
     def get_habit(self, habit_id: str) -> Habit | None:
         habit = self._habits.get(habit_id)
         return deepcopy(habit) if habit is not None else None
 
-    def save_habit(self, habit: Habit) -> None:
+    def save_habit(
+        self,
+        habit: Habit,
+        cadence_revision: CadenceRevision | None = None,
+    ) -> None:
         self._habits[habit.id] = deepcopy(habit)
+        if cadence_revision is not None:
+            self._cadences.setdefault(cadence_revision.habit_id, []).append(
+                deepcopy(cadence_revision)
+            )
 
-    def add_cadence_revision(self, revision: CadenceRevision) -> None:
-        self._cadences.setdefault(revision.habit_id, []).append(revision)
+    def save_transition(self, habit: Habit, event: LifecycleEvent) -> None:
+        self._habits[habit.id] = deepcopy(habit)
+        self._events.setdefault(event.habit_id, []).append(deepcopy(event))
 
     def cadence_history(self, habit_id: str) -> list[CadenceRevision]:
-        return deepcopy(self._cadences.get(habit_id, []))
-
-    def add_lifecycle_event(self, event: LifecycleEvent) -> None:
-        self._events.setdefault(event.habit_id, []).append(event)
+        revisions = self._cadences.get(habit_id, [])
+        return deepcopy(sorted(revisions, key=lambda revision: revision.effective_on))
 
     def lifecycle_history(self, habit_id: str) -> list[LifecycleEvent]:
         return deepcopy(self._events.get(habit_id, []))
@@ -174,7 +182,12 @@ class SqliteHabitRepository:
     ) -> None:
         self.close()
 
-    def add_habit(self, habit: Habit) -> None:
+    def create_habit(self, habit: Habit, revision: CadenceRevision) -> None:
+        with self._connection:
+            self._insert_habit(habit)
+            self._insert_cadence_revision(revision)
+
+    def _insert_habit(self, habit: Habit) -> None:
         self._connection.execute(
             """
             INSERT INTO habits (
@@ -185,7 +198,6 @@ class SqliteHabitRepository:
             """,
             self._habit_values(habit),
         )
-        self._connection.commit()
 
     def get_habit(self, habit_id: str) -> Habit | None:
         row = self._connection.execute(
@@ -193,7 +205,17 @@ class SqliteHabitRepository:
         ).fetchone()
         return self._habit_from_row(row) if row is not None else None
 
-    def save_habit(self, habit: Habit) -> None:
+    def save_habit(
+        self,
+        habit: Habit,
+        cadence_revision: CadenceRevision | None = None,
+    ) -> None:
+        with self._connection:
+            self._update_habit(habit)
+            if cadence_revision is not None:
+                self._insert_cadence_revision(cadence_revision)
+
+    def _update_habit(self, habit: Habit) -> None:
         values = self._habit_values(habit)
         self._connection.execute(
             """
@@ -206,9 +228,8 @@ class SqliteHabitRepository:
             """,
             (*values[1:], values[0]),
         )
-        self._connection.commit()
 
-    def add_cadence_revision(self, revision: CadenceRevision) -> None:
+    def _insert_cadence_revision(self, revision: CadenceRevision) -> None:
         self._connection.execute(
             """
             INSERT INTO cadence_revisions (habit_id, effective_on, cadence_json)
@@ -220,7 +241,11 @@ class SqliteHabitRepository:
                 _cadence_json(revision.cadence),
             ),
         )
-        self._connection.commit()
+
+    def save_transition(self, habit: Habit, event: LifecycleEvent) -> None:
+        with self._connection:
+            self._update_habit(habit)
+            self._insert_lifecycle_event(event)
 
     def cadence_history(self, habit_id: str) -> list[CadenceRevision]:
         rows = self._connection.execute(
@@ -241,7 +266,7 @@ class SqliteHabitRepository:
             for row in rows
         ]
 
-    def add_lifecycle_event(self, event: LifecycleEvent) -> None:
+    def _insert_lifecycle_event(self, event: LifecycleEvent) -> None:
         self._connection.execute(
             """
             INSERT INTO lifecycle_events (habit_id, transition, occurred_at)
@@ -249,7 +274,6 @@ class SqliteHabitRepository:
             """,
             (event.habit_id, event.transition.value, event.occurred_at.isoformat()),
         )
-        self._connection.commit()
 
     def lifecycle_history(self, habit_id: str) -> list[LifecycleEvent]:
         rows = self._connection.execute(

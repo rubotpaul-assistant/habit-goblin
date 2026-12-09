@@ -50,6 +50,15 @@ class Transition(StrEnum):
     ARCHIVE = "archive"
 
 
+class UnsetType:
+    """Sentinel type distinguishing an omitted patch field from explicit null."""
+
+    __slots__ = ()
+
+
+UNSET = UnsetType()
+
+
 @dataclass(frozen=True, slots=True)
 class Cadence:
     """A complete recurrence snapshot, independent of any transport."""
@@ -116,13 +125,13 @@ class Habit:
 class HabitPatch:
     """Validated fields that may change after creation."""
 
-    name: str | None = None
-    intention: str | None = None
-    end_date: date | None = None
-    review_date: date | None = None
-    smallest_completion_unit: float | None = None
-    cadence: Cadence | None = None
-    cadence_effective_on: date | None = None
+    name: str | UnsetType | None = UNSET
+    intention: str | UnsetType | None = UNSET
+    end_date: date | UnsetType | None = UNSET
+    review_date: date | UnsetType | None = UNSET
+    smallest_completion_unit: float | UnsetType | None = UNSET
+    cadence: Cadence | UnsetType | None = UNSET
+    cadence_effective_on: date | UnsetType | None = UNSET
 
 
 @dataclass(frozen=True, slots=True)

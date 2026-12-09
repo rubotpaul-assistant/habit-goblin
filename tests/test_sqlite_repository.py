@@ -1,9 +1,12 @@
 """Persistence compatibility tests for the service-owned SQLite repository."""
 
+import sqlite3
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from habit_goblin.domain import Cadence, HabitPatch, Transition
+import pytest
+
+from habit_goblin.domain import Cadence, HabitPatch, HabitState, Transition
 from habit_goblin.repository import SqliteHabitRepository
 from habit_goblin.service import HabitService
 
@@ -110,3 +113,36 @@ def test_scalar_fields_and_archive_state_survive_restart(tmp_path: Path) -> None
         assert loaded.archived_at == archived_at
         assert loaded.paused_at is None
         assert loaded.integration_metadata == {"adepthood_stage": "Orange"}
+
+
+def test_transition_rolls_back_when_history_insert_fails(tmp_path: Path) -> None:
+    database = tmp_path / "habit-goblin.sqlite3"
+    with SqliteHabitRepository(database) as repository:
+        service = HabitService(repository)
+        habit = service.create_habit(
+            owner_id="owner-a",
+            name="Walk",
+            start_date=date(2026, 12, 9),
+            cadence=Cadence.daily(target=10, target_unit="minutes"),
+        )
+        occurred_at = datetime(2026, 12, 9, 18, tzinfo=UTC)
+        with sqlite3.connect(database) as connection:
+            connection.execute(
+                """
+                INSERT INTO lifecycle_events (habit_id, transition, occurred_at)
+                VALUES (?, ?, ?)
+                """,
+                (habit.id, Transition.PAUSE.value, occurred_at.isoformat()),
+            )
+
+        with pytest.raises(sqlite3.IntegrityError):
+            service.transition_habit(
+                owner_id=habit.owner_id,
+                habit_id=habit.id,
+                transition=Transition.PAUSE,
+                now=occurred_at,
+            )
+
+        loaded = service.get_habit(owner_id=habit.owner_id, habit_id=habit.id)
+        assert loaded.state is HabitState.ACTIVE
+        assert loaded.paused_at is None

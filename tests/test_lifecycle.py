@@ -181,10 +181,37 @@ def test_patch_updates_scalar_fields_atomically(service: HabitService) -> None:
     assert updated.review_date == date(2026, 12, 23)
     assert updated.smallest_completion_unit == 0.5
 
+    cleared = service.patch_habit(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        patch=HabitPatch(intention=None, end_date=None, review_date=None),
+        today=date(2026, 12, 9),
+    )
+
+    assert cleared.name == "Read deeply"
+    assert cleared.intention is None
+    assert cleared.end_date is None
+    assert cleared.review_date is None
+
 
 def test_invalid_cadence_target_is_rejected() -> None:
     with pytest.raises(ValidationError, match="cadence_target_invalid"):
         Cadence.daily(target=0, target_unit="minutes")
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf")])
+def test_non_finite_smallest_completion_unit_is_rejected(
+    service: HabitService,
+    value: float,
+) -> None:
+    with pytest.raises(ValidationError, match="smallest_unit_invalid"):
+        service.create_habit(
+            owner_id="owner-a",
+            name="Read",
+            start_date=date(2026, 12, 9),
+            cadence=Cadence.daily(target=1, target_unit="page"),
+            smallest_completion_unit=value,
+        )
 
 
 @pytest.mark.parametrize(
@@ -314,3 +341,31 @@ def test_resume_archive_and_duplicate_revision_paths(service: HabitService) -> N
             patch=patch,
             today=today,
         )
+
+
+def test_cadence_history_is_sorted_by_effective_date(service: HabitService) -> None:
+    today = date(2026, 12, 9)
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=today,
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+    for offset, target in ((20, 30), (10, 20)):
+        service.patch_habit(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            patch=HabitPatch(
+                cadence=Cadence.daily(target=target, target_unit="minutes"),
+                cadence_effective_on=today + timedelta(days=offset),
+            ),
+            today=today,
+        )
+
+    history = service.cadence_history(owner_id="owner-a", habit_id=habit.id)
+
+    assert [revision.effective_on for revision in history] == [
+        today,
+        today + timedelta(days=10),
+        today + timedelta(days=20),
+    ]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import isfinite
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -14,6 +15,7 @@ from habit_goblin.domain import (
     LifecycleEvent,
     Transition,
     TransitionResult,
+    UnsetType,
 )
 from habit_goblin.errors import (
     ConflictError,
@@ -60,9 +62,13 @@ class HabitService:
             cadence=cadence,
             smallest_completion_unit=smallest_completion_unit,
         )
-        self._repository.add_habit(habit)
-        self._repository.add_cadence_revision(
-            CadenceRevision(habit_id=habit.id, effective_on=start_date, cadence=cadence)
+        self._repository.create_habit(
+            habit,
+            CadenceRevision(
+                habit_id=habit.id,
+                effective_on=start_date,
+                cadence=cadence,
+            ),
         )
         return habit
 
@@ -85,25 +91,40 @@ class HabitService:
     ) -> Habit:
         """Apply an atomic scalar edit and optional future cadence revision."""
         habit = self.get_habit(owner_id=owner_id, habit_id=habit_id)
-        if patch.name is not None:
+        self._apply_text_patch(habit=habit, patch=patch)
+        self._apply_date_patch(habit=habit, patch=patch)
+        self._apply_smallest_unit_patch(habit=habit, patch=patch)
+        revision = self._build_cadence_revision(habit=habit, patch=patch, today=today)
+        self._repository.save_habit(habit, revision)
+        return habit
+
+    @staticmethod
+    def _apply_text_patch(*, habit: Habit, patch: HabitPatch) -> None:
+        if not isinstance(patch.name, UnsetType):
+            if patch.name is None:
+                raise ValidationError(ErrorCode.HABIT_NAME_EMPTY)
             clean_name = patch.name.strip()
             if not clean_name:
                 raise ValidationError(ErrorCode.HABIT_NAME_EMPTY)
             habit.name = clean_name
-        if patch.intention is not None:
+        if not isinstance(patch.intention, UnsetType):
             habit.intention = patch.intention
-        if patch.end_date is not None:
-            if patch.end_date < habit.start_date:
+
+    @staticmethod
+    def _apply_date_patch(*, habit: Habit, patch: HabitPatch) -> None:
+        if not isinstance(patch.end_date, UnsetType):
+            if patch.end_date is not None and patch.end_date < habit.start_date:
                 raise ValidationError(ErrorCode.HABIT_END_BEFORE_START)
             habit.end_date = patch.end_date
-        if patch.review_date is not None:
+        if not isinstance(patch.review_date, UnsetType):
             habit.review_date = patch.review_date
-        if patch.smallest_completion_unit is not None:
+
+    def _apply_smallest_unit_patch(self, *, habit: Habit, patch: HabitPatch) -> None:
+        if not isinstance(patch.smallest_completion_unit, UnsetType):
+            if patch.smallest_completion_unit is None:
+                raise ValidationError(ErrorCode.SMALLEST_UNIT_INVALID)
             self._validate_smallest_unit(patch.smallest_completion_unit)
             habit.smallest_completion_unit = patch.smallest_completion_unit
-        self._apply_cadence_patch(habit=habit, patch=patch, today=today)
-        self._repository.save_habit(habit)
-        return habit
 
     def transition_habit(
         self,
@@ -135,9 +156,9 @@ class HabitService:
             habit.state = HabitState.ARCHIVED
             habit.archived_at = now
             habit.paused_at = None
-        self._repository.save_habit(habit)
-        self._repository.add_lifecycle_event(
-            LifecycleEvent(habit_id=habit.id, transition=transition, occurred_at=now)
+        self._repository.save_transition(
+            habit,
+            LifecycleEvent(habit_id=habit.id, transition=transition, occurred_at=now),
         )
         return TransitionResult(habit=habit, changed=True)
 
@@ -153,30 +174,36 @@ class HabitService:
         self.get_habit(owner_id=owner_id, habit_id=habit_id)
         return self._repository.lifecycle_history(habit_id)
 
-    def _apply_cadence_patch(
+    def _build_cadence_revision(
         self, *, habit: Habit, patch: HabitPatch, today: date
-    ) -> None:
-        if (patch.cadence is None) != (patch.cadence_effective_on is None):
+    ) -> CadenceRevision | None:
+        cadence = patch.cadence
+        effective_on = patch.cadence_effective_on
+        cadence_supplied = not isinstance(cadence, UnsetType)
+        effective_on_supplied = not isinstance(effective_on, UnsetType)
+        if cadence_supplied != effective_on_supplied:
             raise ValidationError(ErrorCode.CADENCE_PATCH_INCOMPLETE)
-        if patch.cadence is None or patch.cadence_effective_on is None:
-            return
-        if patch.cadence_effective_on <= today:
+        if not cadence_supplied:
+            return None
+        if cadence is None or effective_on is None:
+            raise ValidationError(ErrorCode.CADENCE_PATCH_INCOMPLETE)
+        if isinstance(cadence, UnsetType) or isinstance(effective_on, UnsetType):
+            raise ValidationError(ErrorCode.CADENCE_PATCH_INCOMPLETE)
+        if effective_on <= today:
             raise ValidationError(ErrorCode.CADENCE_REVISION_NOT_FUTURE)
         existing_dates = {
             revision.effective_on
             for revision in self._repository.cadence_history(habit.id)
         }
-        if patch.cadence_effective_on in existing_dates:
+        if effective_on in existing_dates:
             raise ConflictError(ErrorCode.CADENCE_REVISION_CONFLICT)
-        self._repository.add_cadence_revision(
-            CadenceRevision(
-                habit_id=habit.id,
-                effective_on=patch.cadence_effective_on,
-                cadence=patch.cadence,
-            )
+        return CadenceRevision(
+            habit_id=habit.id,
+            effective_on=effective_on,
+            cadence=cadence,
         )
 
     @staticmethod
     def _validate_smallest_unit(value: float) -> None:
-        if value <= 0:
+        if not isfinite(value) or value <= 0:
             raise ValidationError(ErrorCode.SMALLEST_UNIT_INVALID)
