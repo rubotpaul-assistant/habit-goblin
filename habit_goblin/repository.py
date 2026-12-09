@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from copy import deepcopy
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Protocol
 
 from habit_goblin.domain import (
@@ -16,6 +16,7 @@ from habit_goblin.domain import (
     LifecycleEvent,
     Transition,
 )
+from habit_goblin.errors import ConflictError, ErrorCode
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -75,22 +76,36 @@ class InMemoryHabitRepository:
         habit: Habit,
         cadence_revision: CadenceRevision | None = None,
     ) -> None:
-        self._habits[habit.id] = deepcopy(habit)
+        self._assert_current_version(habit)
+        saved = deepcopy(habit)
+        saved.version += 1
         if cadence_revision is not None:
             self._cadences.setdefault(cadence_revision.habit_id, []).append(
                 deepcopy(cadence_revision)
             )
+        self._habits[habit.id] = saved
+        habit.version = saved.version
 
     def save_transition(self, habit: Habit, event: LifecycleEvent) -> None:
-        self._habits[habit.id] = deepcopy(habit)
+        self._assert_current_version(habit)
+        saved = deepcopy(habit)
+        saved.version += 1
         self._events.setdefault(event.habit_id, []).append(deepcopy(event))
+        self._habits[habit.id] = saved
+        habit.version = saved.version
 
     def cadence_history(self, habit_id: str) -> list[CadenceRevision]:
         revisions = self._cadences.get(habit_id, [])
         return deepcopy(sorted(revisions, key=lambda revision: revision.effective_on))
 
     def lifecycle_history(self, habit_id: str) -> list[LifecycleEvent]:
-        return deepcopy(self._events.get(habit_id, []))
+        events = self._events.get(habit_id, [])
+        return deepcopy(sorted(events, key=lambda event: event.occurred_at))
+
+    def _assert_current_version(self, habit: Habit) -> None:
+        stored = self._habits.get(habit.id)
+        if stored is None or stored.version != habit.version:
+            raise ConflictError(ErrorCode.HABIT_CONCURRENT_UPDATE)
 
 
 _SCHEMA = """
@@ -109,7 +124,8 @@ CREATE TABLE IF NOT EXISTS habits (
     paused_at TEXT,
     archived_at TEXT,
     cadence_json TEXT NOT NULL,
-    integration_metadata_json TEXT NOT NULL
+    integration_metadata_json TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS cadence_revisions (
@@ -193,8 +209,8 @@ class SqliteHabitRepository:
             INSERT INTO habits (
                 id, owner_id, name, intention, start_date, end_date, review_date,
                 smallest_completion_unit, state, paused_at, archived_at,
-                cadence_json, integration_metadata_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                cadence_json, integration_metadata_json, version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             self._habit_values(habit),
         )
@@ -211,23 +227,27 @@ class SqliteHabitRepository:
         cadence_revision: CadenceRevision | None = None,
     ) -> None:
         with self._connection:
-            self._update_habit(habit)
+            next_version = self._update_habit(habit)
             if cadence_revision is not None:
                 self._insert_cadence_revision(cadence_revision)
+        habit.version = next_version
 
-    def _update_habit(self, habit: Habit) -> None:
+    def _update_habit(self, habit: Habit) -> int:
         values = self._habit_values(habit)
-        self._connection.execute(
+        result = self._connection.execute(
             """
             UPDATE habits SET
                 owner_id = ?, name = ?, intention = ?, start_date = ?,
                 end_date = ?, review_date = ?, smallest_completion_unit = ?,
                 state = ?, paused_at = ?, archived_at = ?, cadence_json = ?,
-                integration_metadata_json = ?
-            WHERE id = ?
+                integration_metadata_json = ?, version = version + 1
+            WHERE id = ? AND version = ?
             """,
-            (*values[1:], values[0]),
+            (*values[1:-1], values[0], values[-1]),
         )
+        if result.rowcount != 1:
+            raise ConflictError(ErrorCode.HABIT_CONCURRENT_UPDATE)
+        return habit.version + 1
 
     def _insert_cadence_revision(self, revision: CadenceRevision) -> None:
         self._connection.execute(
@@ -244,8 +264,9 @@ class SqliteHabitRepository:
 
     def save_transition(self, habit: Habit, event: LifecycleEvent) -> None:
         with self._connection:
-            self._update_habit(habit)
+            next_version = self._update_habit(habit)
             self._insert_lifecycle_event(event)
+        habit.version = next_version
 
     def cadence_history(self, habit_id: str) -> list[CadenceRevision]:
         rows = self._connection.execute(
@@ -272,7 +293,11 @@ class SqliteHabitRepository:
             INSERT INTO lifecycle_events (habit_id, transition, occurred_at)
             VALUES (?, ?, ?)
             """,
-            (event.habit_id, event.transition.value, event.occurred_at.isoformat()),
+            (
+                event.habit_id,
+                event.transition.value,
+                event.occurred_at.astimezone(UTC).isoformat(),
+            ),
         )
 
     def lifecycle_history(self, habit_id: str) -> list[LifecycleEvent]:
@@ -281,11 +306,10 @@ class SqliteHabitRepository:
             SELECT transition, occurred_at
             FROM lifecycle_events
             WHERE habit_id = ?
-            ORDER BY occurred_at
             """,
             (habit_id,),
         ).fetchall()
-        return [
+        events = [
             LifecycleEvent(
                 habit_id=habit_id,
                 transition=Transition(row["transition"]),
@@ -293,6 +317,7 @@ class SqliteHabitRepository:
             )
             for row in rows
         ]
+        return sorted(events, key=lambda event: event.occurred_at)
 
     @staticmethod
     def _habit_values(habit: Habit) -> tuple[object, ...]:
@@ -310,6 +335,7 @@ class SqliteHabitRepository:
             habit.archived_at.isoformat() if habit.archived_at is not None else None,
             _cadence_json(habit.cadence),
             json.dumps(habit.integration_metadata, sort_keys=True),
+            habit.version,
         )
 
     @staticmethod
@@ -331,4 +357,5 @@ class SqliteHabitRepository:
             integration_metadata={
                 str(key): str(value) for key, value in metadata.items()
             },
+            version=int(row["version"]),
         )

@@ -135,6 +135,8 @@ class HabitService:
         now: datetime,
     ) -> TransitionResult:
         """Apply an idempotent transition and retain real transition history."""
+        if now.utcoffset() is None:
+            raise ValidationError(ErrorCode.LIFECYCLE_TIMESTAMP_INVALID)
         habit = self.get_habit(owner_id=owner_id, habit_id=habit_id)
         if transition is Transition.PAUSE:
             if habit.state is HabitState.PAUSED:

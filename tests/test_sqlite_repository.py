@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from habit_goblin.domain import Cadence, HabitPatch, HabitState, Transition
+from habit_goblin.errors import ConflictError
 from habit_goblin.repository import SqliteHabitRepository
 from habit_goblin.service import HabitService
 
@@ -146,3 +147,66 @@ def test_transition_rolls_back_when_history_insert_fails(tmp_path: Path) -> None
         loaded = service.get_habit(owner_id=habit.owner_id, habit_id=habit.id)
         assert loaded.state is HabitState.ACTIVE
         assert loaded.paused_at is None
+
+
+def test_stale_write_cannot_overwrite_concurrent_transition(tmp_path: Path) -> None:
+    database = tmp_path / "habit-goblin.sqlite3"
+    with (
+        SqliteHabitRepository(database) as first_repository,
+        SqliteHabitRepository(database) as second_repository,
+    ):
+        first = HabitService(first_repository)
+        second = HabitService(second_repository)
+        habit = first.create_habit(
+            owner_id="owner-a",
+            name="Walk",
+            start_date=date(2026, 12, 9),
+            cadence=Cadence.daily(target=10, target_unit="minutes"),
+        )
+        stale = first.get_habit(owner_id=habit.owner_id, habit_id=habit.id)
+        archived_at = datetime(2026, 12, 10, 18, tzinfo=UTC)
+        second.transition_habit(
+            owner_id=habit.owner_id,
+            habit_id=habit.id,
+            transition=Transition.ARCHIVE,
+            now=archived_at,
+        )
+        stale.name = "Stale rename"
+
+        with pytest.raises(ConflictError, match="habit_concurrent_update"):
+            first_repository.save_habit(stale)
+
+        current = first.get_habit(owner_id=habit.owner_id, habit_id=habit.id)
+        assert current.name == "Walk"
+        assert current.state is HabitState.ARCHIVED
+        assert current.archived_at == archived_at
+
+
+def test_sqlite_lifecycle_history_orders_offsets_by_instant(tmp_path: Path) -> None:
+    database = tmp_path / "habit-goblin.sqlite3"
+    with SqliteHabitRepository(database) as repository:
+        service = HabitService(repository)
+        habit = service.create_habit(
+            owner_id="owner-a",
+            name="Meditate",
+            start_date=date(2026, 12, 9),
+            cadence=Cadence.daily(target=10, target_unit="minutes"),
+        )
+        first = datetime.fromisoformat("2026-12-09T12:00:00+02:00")
+        second = datetime.fromisoformat("2026-12-09T10:30:00+00:00")
+        service.transition_habit(
+            owner_id=habit.owner_id,
+            habit_id=habit.id,
+            transition=Transition.PAUSE,
+            now=first,
+        )
+        service.transition_habit(
+            owner_id=habit.owner_id,
+            habit_id=habit.id,
+            transition=Transition.RESUME,
+            now=second,
+        )
+
+        history = service.lifecycle_history(owner_id=habit.owner_id, habit_id=habit.id)
+
+        assert [event.occurred_at for event in history] == [first, second]

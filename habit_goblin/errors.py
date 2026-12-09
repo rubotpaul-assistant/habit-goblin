@@ -23,6 +23,8 @@ class ErrorCode(StrEnum):
     CADENCE_REVISION_NOT_FUTURE = "cadence_revision_not_future"
     CADENCE_REVISION_CONFLICT = "cadence_revision_conflict"
     SMALLEST_UNIT_INVALID = "smallest_unit_invalid"
+    HABIT_CONCURRENT_UPDATE = "habit_concurrent_update"
+    LIFECYCLE_TIMESTAMP_INVALID = "lifecycle_timestamp_invalid"
 
 
 class HabitGoblinError(Exception):

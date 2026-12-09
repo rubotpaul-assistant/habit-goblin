@@ -130,6 +130,35 @@ def test_transitions_are_idempotent_and_history_preserving(
     assert len(service.lifecycle_history(owner_id="owner-a", habit_id=habit.id)) == 1
 
 
+def test_lifecycle_history_orders_offset_timestamps_by_instant(
+    service: HabitService,
+) -> None:
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Meditate",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+    first = datetime.fromisoformat("2026-12-09T12:00:00+02:00")
+    second = datetime.fromisoformat("2026-12-09T10:30:00+00:00")
+    service.transition_habit(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        transition=Transition.PAUSE,
+        now=first,
+    )
+    service.transition_habit(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        transition=Transition.RESUME,
+        now=second,
+    )
+
+    history = service.lifecycle_history(owner_id="owner-a", habit_id=habit.id)
+
+    assert [event.occurred_at for event in history] == [first, second]
+
+
 def test_archived_habit_cannot_resume(service: HabitService) -> None:
     habit = service.create_habit(
         owner_id="owner-a",
@@ -151,6 +180,23 @@ def test_archived_habit_cannot_resume(service: HabitService) -> None:
             habit_id=habit.id,
             transition=Transition.RESUME,
             now=now + timedelta(days=1),
+        )
+
+
+def test_lifecycle_transition_requires_offset_timestamp(service: HabitService) -> None:
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Stretch",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=5, target_unit="minutes"),
+    )
+
+    with pytest.raises(ValidationError, match="lifecycle_timestamp_invalid"):
+        service.transition_habit(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            transition=Transition.PAUSE,
+            now=datetime(2026, 12, 9, 18),
         )
 
 

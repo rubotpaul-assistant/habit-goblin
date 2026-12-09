@@ -119,6 +119,7 @@ class Habit:
     paused_at: datetime | None = None
     archived_at: datetime | None = None
     integration_metadata: dict[str, str] = field(default_factory=dict)
+    version: int = 0
 
 
 @dataclass(frozen=True, slots=True)
