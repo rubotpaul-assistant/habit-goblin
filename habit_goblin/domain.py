@@ -148,6 +148,7 @@ class CadenceRevision:
 class LifecycleEvent:
     """One real lifecycle transition."""
 
+    id: str
     habit_id: str
     transition: Transition
     occurred_at: datetime

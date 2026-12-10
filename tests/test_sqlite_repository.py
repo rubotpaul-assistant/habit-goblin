@@ -126,14 +126,15 @@ def test_transition_rolls_back_when_history_insert_fails(tmp_path: Path) -> None
             start_date=date(2026, 12, 9),
             cadence=Cadence.daily(target=10, target_unit="minutes"),
         )
-        occurred_at = datetime(2026, 12, 9, 18, tzinfo=UTC)
         with sqlite3.connect(database) as connection:
             connection.execute(
                 """
-                INSERT INTO lifecycle_events (habit_id, transition, occurred_at)
-                VALUES (?, ?, ?)
-                """,
-                (habit.id, Transition.PAUSE.value, occurred_at.isoformat()),
+                CREATE TRIGGER reject_lifecycle_event
+                BEFORE INSERT ON lifecycle_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'injected lifecycle failure');
+                END
+                """
             )
 
         with pytest.raises(sqlite3.IntegrityError):
@@ -141,12 +142,45 @@ def test_transition_rolls_back_when_history_insert_fails(tmp_path: Path) -> None
                 owner_id=habit.owner_id,
                 habit_id=habit.id,
                 transition=Transition.PAUSE,
-                now=occurred_at,
+                now=datetime(2026, 12, 9, 18, tzinfo=UTC),
             )
 
         loaded = service.get_habit(owner_id=habit.owner_id, habit_id=habit.id)
         assert loaded.state is HabitState.ACTIVE
         assert loaded.paused_at is None
+
+
+def test_same_timestamp_transitions_have_independent_event_identity(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "habit-goblin.sqlite3"
+    with SqliteHabitRepository(database) as repository:
+        service = HabitService(repository)
+        habit = service.create_habit(
+            owner_id="owner-a",
+            name="Meditate",
+            start_date=date(2026, 12, 9),
+            cadence=Cadence.daily(target=10, target_unit="minutes"),
+        )
+        occurred_at = datetime(2026, 12, 9, 18, tzinfo=UTC)
+
+        for transition in (Transition.PAUSE, Transition.RESUME, Transition.PAUSE):
+            result = service.transition_habit(
+                owner_id=habit.owner_id,
+                habit_id=habit.id,
+                transition=transition,
+                now=occurred_at,
+            )
+            assert result.changed
+
+        history = service.lifecycle_history(owner_id=habit.owner_id, habit_id=habit.id)
+
+        assert [event.transition for event in history] == [
+            Transition.PAUSE,
+            Transition.RESUME,
+            Transition.PAUSE,
+        ]
+        assert len({event.id for event in history}) == 3
 
 
 def test_stale_write_cannot_overwrite_concurrent_transition(tmp_path: Path) -> None:

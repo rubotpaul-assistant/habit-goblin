@@ -160,7 +160,12 @@ class HabitService:
             habit.paused_at = None
         self._repository.save_transition(
             habit,
-            LifecycleEvent(habit_id=habit.id, transition=transition, occurred_at=now),
+            LifecycleEvent(
+                id=str(uuid4()),
+                habit_id=habit.id,
+                transition=transition,
+                occurred_at=now,
+            ),
         )
         return TransitionResult(habit=habit, changed=True)
 

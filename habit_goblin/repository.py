@@ -136,10 +136,11 @@ CREATE TABLE IF NOT EXISTS cadence_revisions (
 );
 
 CREATE TABLE IF NOT EXISTS lifecycle_events (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
     habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
     transition TEXT NOT NULL,
-    occurred_at TEXT NOT NULL,
-    PRIMARY KEY (habit_id, transition, occurred_at)
+    occurred_at TEXT NOT NULL
 );
 """
 
@@ -290,10 +291,11 @@ class SqliteHabitRepository:
     def _insert_lifecycle_event(self, event: LifecycleEvent) -> None:
         self._connection.execute(
             """
-            INSERT INTO lifecycle_events (habit_id, transition, occurred_at)
-            VALUES (?, ?, ?)
+            INSERT INTO lifecycle_events (id, habit_id, transition, occurred_at)
+            VALUES (?, ?, ?, ?)
             """,
             (
+                event.id,
                 event.habit_id,
                 event.transition.value,
                 event.occurred_at.astimezone(UTC).isoformat(),
@@ -303,21 +305,23 @@ class SqliteHabitRepository:
     def lifecycle_history(self, habit_id: str) -> list[LifecycleEvent]:
         rows = self._connection.execute(
             """
-            SELECT transition, occurred_at
+            SELECT id, transition, occurred_at
             FROM lifecycle_events
             WHERE habit_id = ?
+            ORDER BY occurred_at, sequence
             """,
             (habit_id,),
         ).fetchall()
         events = [
             LifecycleEvent(
+                id=row["id"],
                 habit_id=habit_id,
                 transition=Transition(row["transition"]),
                 occurred_at=datetime.fromisoformat(row["occurred_at"]),
             )
             for row in rows
         ]
-        return sorted(events, key=lambda event: event.occurred_at)
+        return events
 
     @staticmethod
     def _habit_values(habit: Habit) -> tuple[object, ...]:
