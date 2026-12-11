@@ -60,9 +60,12 @@ class HabitPatchInput(BaseModel):
 
     def to_domain(self) -> HabitPatch:
         """Convert validated transport data to a domain patch."""
-        values = self.model_dump(exclude={"cadence"})
-        cadence = self.cadence.to_domain() if self.cadence is not None else None
-        return HabitPatch(**values, cadence=cadence)
+        values = self.model_dump(exclude={"cadence"}, exclude_unset=True)
+        if "cadence" in self.model_fields_set:
+            values["cadence"] = (
+                self.cadence.to_domain() if self.cadence is not None else None
+            )
+        return HabitPatch(**values)
 
 
 class TransitionInput(BaseModel):

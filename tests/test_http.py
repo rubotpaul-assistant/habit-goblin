@@ -84,3 +84,30 @@ def test_expired_owner_token_is_rejected() -> None:
     )
     assert response.status_code == 401
     assert response.json() == {"detail": "owner_token_invalid"}
+
+
+def test_patch_distinguishes_omitted_fields_from_explicit_null() -> None:
+    client, codec = _client()
+    headers = _authorization(codec, "owner-a")
+    payload = _habit_payload()
+    payload["intention"] = "Get outside before work"
+    created = client.post("/v1/habits", headers=headers, json=payload)
+    habit_id = created.json()["id"]
+
+    preserved = client.patch(
+        f"/v1/habits/{habit_id}",
+        headers=headers,
+        json={"review_date": "2026-12-31"},
+    )
+    cleared = client.patch(
+        f"/v1/habits/{habit_id}",
+        headers=headers,
+        json={"intention": None},
+    )
+
+    assert preserved.status_code == 200
+    assert preserved.json()["name"] == "Morning walk"
+    assert preserved.json()["intention"] == "Get outside before work"
+    assert preserved.json()["review_date"] == "2026-12-31"
+    assert cleared.status_code == 200
+    assert cleared.json()["intention"] is None

@@ -33,6 +33,29 @@ def test_expired_owner_token_is_rejected() -> None:
         codec.verify(token)
 
 
+@pytest.mark.parametrize(
+    ("issuer", "audience"),
+    [
+        ("another-service", "habit-goblin"),
+        ("habit-goblin", "another-audience"),
+    ],
+)
+def test_owner_token_rejects_wrong_issuer_or_audience(
+    issuer: str,
+    audience: str,
+) -> None:
+    verifier = _codec()
+    issuer_codec = OwnerTokenCodec(
+        secret=b"test-only-owner-token-key",
+        issuer=issuer,
+        audience=audience,
+        now=lambda: NOW,
+    )
+
+    with pytest.raises(InvalidOwnerTokenError):
+        verifier.verify(issuer_codec.issue(owner_id="owner-a"))
+
+
 def test_token_configuration_rejects_weak_inputs() -> None:
     with pytest.raises(ValueError):
         OwnerTokenCodec(secret=b"short")
