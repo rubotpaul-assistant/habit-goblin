@@ -133,6 +133,14 @@ class HabitRepository(Protocol):
         """Return experiment reviews in authored order."""
         ...
 
+    def get_review(self, review_id: str) -> ExperimentReview | None:
+        """Load one experiment review by its service-owned identifier."""
+        ...
+
+    def clear_review_reflection(self, review_id: str) -> ExperimentReview | None:
+        """Purge sensitive reflection prose while retaining decision history."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class _IdempotencyReceipt:
@@ -379,6 +387,24 @@ class InMemoryHabitRepository:
                     key=lambda review: (review.reviewed_at, review.id),
                 )
             )
+
+    def get_review(self, review_id: str) -> ExperimentReview | None:
+        with self._lock:
+            for reviews in self._reviews.values():
+                for review in reviews:
+                    if review.id == review_id:
+                        return deepcopy(review)
+        return None
+
+    def clear_review_reflection(self, review_id: str) -> ExperimentReview | None:
+        with self._lock:
+            for habit_id, reviews in self._reviews.items():
+                for index, review in enumerate(reviews):
+                    if review.id == review_id:
+                        cleared = replace(review, reflection=None)
+                        self._reviews[habit_id][index] = cleared
+                        return deepcopy(cleared)
+        return None
 
     @staticmethod
     def _receipt_key(
@@ -942,6 +968,20 @@ class SqliteHabitRepository:
                 (habit_id,),
             ).fetchall()
         return [self._review_from_row(row) for row in rows]
+
+    def get_review(self, review_id: str) -> ExperimentReview | None:
+        with self._lock:
+            return self._get_review(review_id)
+
+    def clear_review_reflection(self, review_id: str) -> ExperimentReview | None:
+        with self._lock, self._connection:
+            result = self._connection.execute(
+                "UPDATE experiment_reviews SET reflection = NULL WHERE id = ?",
+                (review_id,),
+            )
+            if result.rowcount != 1:
+                return None
+            return self._get_review(review_id)
 
     def _get_review(self, review_id: str) -> ExperimentReview | None:
         row = self._connection.execute(

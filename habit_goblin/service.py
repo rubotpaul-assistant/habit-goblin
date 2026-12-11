@@ -279,6 +279,38 @@ class HabitService:
         self.get_habit(owner_id=owner_id, habit_id=habit_id)
         return self._repository.list_reviews(habit_id)
 
+    def get_review(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        review_id: str,
+    ) -> ExperimentReview:
+        """Load one review without exposing records outside the owned Habit."""
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        review = self._repository.get_review(review_id)
+        if review is None or review.habit_id != habit_id:
+            raise NotFoundError(ErrorCode.REVIEW_NOT_FOUND)
+        return review
+
+    def clear_review_reflection(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        review_id: str,
+    ) -> ExperimentReview:
+        """Purge optional private prose while retaining content-free history."""
+        self.get_review(
+            owner_id=owner_id,
+            habit_id=habit_id,
+            review_id=review_id,
+        )
+        cleared = self._repository.clear_review_reflection(review_id)
+        if cleared is None:
+            raise NotFoundError(ErrorCode.REVIEW_NOT_FOUND)
+        return cleared
+
     def _review_effect(
         self,
         *,

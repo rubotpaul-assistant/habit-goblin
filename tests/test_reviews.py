@@ -6,7 +6,12 @@ from pathlib import Path
 import pytest
 
 from habit_goblin.domain import Cadence, HabitPatch, HabitState, ReviewDecision
-from habit_goblin.errors import ConflictError, ValidationError
+from habit_goblin.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationError,
+)
 from habit_goblin.repository import InMemoryHabitRepository, SqliteHabitRepository
 from habit_goblin.service import HabitService
 
@@ -167,6 +172,91 @@ def test_review_retry_rejects_changed_payload(service: HabitService) -> None:
         )
 
 
+def test_review_reads_are_scoped_to_the_owned_habit(service: HabitService) -> None:
+    habit_id = _habit(service)
+    other_habit_id = _habit(service)
+    reviewed_at = datetime(2026, 12, 11, 6, tzinfo=UTC)
+    review = service.review_experiment(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        energy_answer="steady",
+        friction_answer="calendar helped",
+        decision=ReviewDecision.KEEP,
+        reviewed_at=reviewed_at,
+        today=reviewed_at.date(),
+        idempotency_key="read-review",
+    )
+
+    assert (
+        service.get_review(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            review_id=review.id,
+        )
+        == review
+    )
+    assert service.list_reviews(owner_id="owner-a", habit_id=habit_id) == [review]
+    with pytest.raises(NotFoundError, match="review_not_found"):
+        service.get_review(
+            owner_id="owner-a",
+            habit_id=other_habit_id,
+            review_id=review.id,
+        )
+    with pytest.raises(NotFoundError, match="review_not_found"):
+        service.get_review(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            review_id="missing-review",
+        )
+    with pytest.raises(ForbiddenError, match="habit_forbidden"):
+        service.get_review(
+            owner_id="owner-b",
+            habit_id=habit_id,
+            review_id=review.id,
+        )
+
+
+def test_clearing_reflection_cannot_be_undone_by_idempotent_replay(
+    service: HabitService,
+) -> None:
+    habit_id = _habit(service)
+    reviewed_at = datetime(2026, 12, 11, 6, tzinfo=UTC)
+    private_words = "Private words must stay deleted."
+    created = service.review_experiment(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        energy_answer="steady",
+        friction_answer="calendar helped",
+        decision=ReviewDecision.KEEP,
+        reflection=private_words,
+        reviewed_at=reviewed_at,
+        today=reviewed_at.date(),
+        idempotency_key="clear-review",
+    )
+
+    cleared = service.clear_review_reflection(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        review_id=created.id,
+    )
+    replayed = service.review_experiment(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        energy_answer="steady",
+        friction_answer="calendar helped",
+        decision=ReviewDecision.KEEP,
+        reflection=private_words,
+        reviewed_at=reviewed_at,
+        today=reviewed_at.date(),
+        idempotency_key="clear-review",
+    )
+
+    assert cleared.reflection is None
+    assert replayed.reflection is None
+    assert replayed.replayed
+    assert service.list_reviews(owner_id="owner-a", habit_id=habit_id) == [cleared]
+
+
 def test_review_requires_structured_answers_and_offset_timestamp(
     service: HabitService,
 ) -> None:
@@ -202,6 +292,8 @@ def test_review_and_pause_effect_survive_sqlite_restart(tmp_path: Path) -> None:
     reviewed_at = datetime(2026, 12, 11, 6, tzinfo=UTC)
     with SqliteHabitRepository(database) as repository:
         service = HabitService(repository)
+        assert repository.get_review("missing-review") is None
+        assert repository.clear_review_reflection("missing-review") is None
         habit_id = _habit(service)
         created = service.review_experiment(
             owner_id="owner-a",
@@ -277,6 +369,44 @@ def test_sqlite_revision_and_future_cadence_commit_with_review(tmp_path: Path) -
             item.cadence
             for item in service.cadence_history(owner_id="owner-a", habit_id=habit_id)
         ] == [Cadence.daily(target=10, target_unit="minutes"), revised_cadence]
+
+
+def test_sqlite_reflection_clear_survives_restart_and_erases_bytes(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "review-clear.sqlite3"
+    private_words = "sensitive-review-reflection-72c4"
+    reviewed_at = datetime(2026, 12, 11, 6, tzinfo=UTC)
+    with SqliteHabitRepository(database) as repository:
+        service = HabitService(repository)
+        habit_id = _habit(service)
+        review = service.review_experiment(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            energy_answer="steady",
+            friction_answer="calendar helped",
+            decision=ReviewDecision.KEEP,
+            reflection=private_words,
+            reviewed_at=reviewed_at,
+            today=reviewed_at.date(),
+            idempotency_key="durable-clear",
+        )
+        service.clear_review_reflection(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            review_id=review.id,
+        )
+
+    with SqliteHabitRepository(database) as repository:
+        service = HabitService(repository)
+        loaded = service.get_review(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            review_id=review.id,
+        )
+        assert loaded.reflection is None
+
+    assert private_words.encode() not in database.read_bytes()
 
 
 def test_review_rejects_revision_on_a_non_revise_decision(

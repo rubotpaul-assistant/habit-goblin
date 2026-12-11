@@ -40,6 +40,7 @@ class ErrorCode(StrEnum):
     REVIEW_REVISION_NOT_ALLOWED = "review_revision_not_allowed"
     REVIEW_IDEMPOTENCY_KEY_INVALID = "review_idempotency_key_invalid"
     REVIEW_IDEMPOTENCY_CONFLICT = "review_idempotency_conflict"
+    REVIEW_NOT_FOUND = "review_not_found"
 
 
 class HabitGoblinError(Exception):
