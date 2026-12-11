@@ -330,7 +330,6 @@ class HabitService:
             "habit_id": event.habit_id,
             "kind": event.kind.value,
             "occurred_at": event.occurred_at.isoformat(),
-            "created_at": event.created_at.isoformat(),
             "quantity": event.quantity,
             "unit": event.unit,
             "note": event.note,

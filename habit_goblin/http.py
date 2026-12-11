@@ -8,10 +8,10 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from habit_goblin.auth import InvalidOwnerTokenError, OwnerTokenCodec
-from habit_goblin.domain import Cadence, HabitPatch, Transition
+from habit_goblin.domain import Cadence, EventKind, EventPatch, HabitPatch, Transition
 from habit_goblin.errors import (
     ConflictError,
     ForbiddenError,
@@ -76,6 +76,50 @@ class TransitionInput(BaseModel):
     occurred_at: datetime
 
 
+class EventCreateInput(BaseModel):
+    """Caller-authored facts for one effective-time observation."""
+
+    model_config = ConfigDict(extra="forbid")
+    kind: EventKind
+    occurred_at: datetime
+    quantity: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    unit: str | None = Field(default=None, min_length=1, max_length=100)
+    note: str | None = None
+
+
+class EventPatchInput(BaseModel):
+    """Correctable event facts guarded by an optimistic version."""
+
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(ge=0)
+    kind: EventKind | None = None
+    occurred_at: datetime | None = None
+    quantity: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    unit: str | None = Field(default=None, min_length=1, max_length=100)
+    note: str | None = None
+
+    @field_validator("kind", "occurred_at", mode="before")
+    @classmethod
+    def reject_explicit_null(cls, value: object) -> object:
+        """Keep non-nullable domain facts non-null when explicitly patched."""
+        if value is None:
+            msg = "field may be omitted but may not be null"
+            raise ValueError(msg)
+        return value
+
+    def to_domain(self) -> EventPatch:
+        """Convert only caller-supplied fields to a domain patch."""
+        values = self.model_dump(exclude={"expected_version"}, exclude_unset=True)
+        return EventPatch(**values)
+
+
+class EventDeleteInput(BaseModel):
+    """Optimistic version required to delete one event."""
+
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(ge=0)
+
+
 def _status_for(error: HabitGoblinError) -> HTTPStatus:
     if isinstance(error, NotFoundError):
         return HTTPStatus.NOT_FOUND
@@ -118,6 +162,21 @@ def create_app(
             ) from error
 
     owner = Depends(authenticated_owner)
+
+    def required_idempotency_key(
+        idempotency_key: Annotated[
+            str | None,
+            Header(alias="Idempotency-Key"),
+        ] = None,
+    ) -> str:
+        if idempotency_key is None:
+            raise HTTPException(
+                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+                detail="event_idempotency_key_required",
+            )
+        return idempotency_key
+
+    event_key = Depends(required_idempotency_key)
 
     @app.exception_handler(HabitGoblinError)
     async def domain_error_handler(
@@ -208,5 +267,70 @@ def create_app(
             _as_json(item)
             for item in service.lifecycle_history(owner_id=owner_id, habit_id=habit_id)
         ]
+
+    @app.post("/v1/habits/{habit_id}/events", status_code=HTTPStatus.CREATED)
+    def create_event(
+        habit_id: str,
+        payload: EventCreateInput,
+        owner_id: Annotated[str, owner],
+        idempotency_key: Annotated[str, event_key],
+    ) -> dict[str, Any]:
+        event = service.create_event(
+            owner_id=owner_id,
+            habit_id=habit_id,
+            kind=payload.kind,
+            occurred_at=payload.occurred_at,
+            created_at=datetime.now(UTC),
+            quantity=payload.quantity,
+            unit=payload.unit,
+            note=payload.note,
+            idempotency_key=idempotency_key,
+        )
+        return _as_json(event)
+
+    @app.get("/v1/habits/{habit_id}/events")
+    def list_events(
+        habit_id: str,
+        owner_id: Annotated[str, owner],
+    ) -> list[dict[str, Any]]:
+        return [
+            _as_json(item)
+            for item in service.list_events(owner_id=owner_id, habit_id=habit_id)
+        ]
+
+    @app.patch("/v1/habits/{habit_id}/events/{event_id}")
+    def update_event(
+        habit_id: str,
+        event_id: str,
+        payload: EventPatchInput,
+        owner_id: Annotated[str, owner],
+        idempotency_key: Annotated[str, event_key],
+    ) -> dict[str, Any]:
+        event = service.update_event(
+            owner_id=owner_id,
+            habit_id=habit_id,
+            event_id=event_id,
+            expected_version=payload.expected_version,
+            patch=payload.to_domain(),
+            idempotency_key=idempotency_key,
+        )
+        return _as_json(event)
+
+    @app.delete("/v1/habits/{habit_id}/events/{event_id}")
+    def delete_event(
+        habit_id: str,
+        event_id: str,
+        payload: EventDeleteInput,
+        owner_id: Annotated[str, owner],
+        idempotency_key: Annotated[str, event_key],
+    ) -> dict[str, Any]:
+        receipt = service.delete_event(
+            owner_id=owner_id,
+            habit_id=habit_id,
+            event_id=event_id,
+            expected_version=payload.expected_version,
+            idempotency_key=idempotency_key,
+        )
+        return _as_json(receipt)
 
     return app

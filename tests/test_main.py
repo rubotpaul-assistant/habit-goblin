@@ -53,6 +53,7 @@ def test_runtime_app_reports_readiness_and_persists_across_restart(
     )
     headers: dict[str, str]
     habit_id: str
+    event_id: str
 
     with TestClient(create_runtime_app(config)) as first:
         codec = config.token_codec()
@@ -73,9 +74,24 @@ def test_runtime_app_reports_readiness_and_persists_across_restart(
         )
         assert response.status_code == 201
         habit_id = response.json()["id"]
+        event = first.post(
+            f"/v1/habits/{habit_id}/events",
+            headers=headers | {"Idempotency-Key": "runtime-event"},
+            json={
+                "kind": "completion",
+                "occurred_at": "2026-12-09T08:00:00-08:00",
+                "quantity": 15,
+                "unit": "minutes",
+            },
+        )
+        assert event.status_code == 201
+        event_id = event.json()["id"]
 
     with TestClient(create_runtime_app(config)) as restarted:
         response = restarted.get(f"/v1/habits/{habit_id}", headers=headers)
+        events = restarted.get(f"/v1/habits/{habit_id}/events", headers=headers)
 
     assert response.status_code == 200
     assert response.json()["name"] == "Morning walk"
+    assert events.status_code == 200
+    assert [event["id"] for event in events.json()] == [event_id]
