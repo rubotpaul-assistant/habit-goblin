@@ -123,3 +123,97 @@ def test_patch_distinguishes_omitted_fields_from_explicit_null() -> None:
     assert preserved.json()["review_date"] == "2026-12-31"
     assert cleared.status_code == 200
     assert cleared.json()["intention"] is None
+
+
+def test_http_event_lifecycle_is_idempotent_and_owner_scoped() -> None:
+    """Expose create, correction, listing, and deletion over the shared service."""
+    client, codec = _client()
+    headers = _authorization(codec, "owner-a")
+    habit = client.post("/v1/habits", headers=headers, json=_habit_payload()).json()
+    create_headers = headers | {"Idempotency-Key": "create-observation"}
+    payload = {
+        "kind": "partial",
+        "occurred_at": "2026-12-09T08:00:00-08:00",
+        "quantity": 10,
+        "unit": "minutes",
+        "note": "Private context",
+    }
+
+    created = client.post(
+        f"/v1/habits/{habit['id']}/events",
+        headers=create_headers,
+        json=payload,
+    )
+    replayed = client.post(
+        f"/v1/habits/{habit['id']}/events",
+        headers=create_headers,
+        json=payload,
+    )
+    event_id = created.json()["id"]
+    corrected = client.patch(
+        f"/v1/habits/{habit['id']}/events/{event_id}",
+        headers=headers | {"Idempotency-Key": "clear-note"},
+        json={"expected_version": 0, "note": None},
+    )
+    listed = client.get(f"/v1/habits/{habit['id']}/events", headers=headers)
+    forbidden = client.get(
+        f"/v1/habits/{habit['id']}/events",
+        headers=_authorization(codec, "owner-b"),
+    )
+    deleted = client.request(
+        "DELETE",
+        f"/v1/habits/{habit['id']}/events/{event_id}",
+        headers=headers | {"Idempotency-Key": "delete-observation"},
+        json={"expected_version": 1},
+    )
+    delete_replay = client.request(
+        "DELETE",
+        f"/v1/habits/{habit['id']}/events/{event_id}",
+        headers=headers | {"Idempotency-Key": "delete-observation"},
+        json={"expected_version": 1},
+    )
+
+    assert created.status_code == 201
+    assert created.json()["occurred_at"] == "2026-12-09T16:00:00Z"
+    assert replayed.status_code == 201
+    assert replayed.json()["id"] == event_id
+    assert replayed.json()["replayed"] is True
+    assert corrected.status_code == 200
+    assert corrected.json()["note"] is None
+    assert listed.json() == [corrected.json()]
+    assert forbidden.status_code == 403
+    assert deleted.json() == {"event_id": event_id, "deleted": True, "replayed": False}
+    assert delete_replay.json() == {
+        "event_id": event_id,
+        "deleted": True,
+        "replayed": True,
+    }
+
+
+def test_http_event_errors_are_stable_and_do_not_echo_sensitive_notes() -> None:
+    """Reject unsafe event input without reflecting a valid note in domain errors."""
+    client, codec = _client()
+    headers = _authorization(codec, "owner-a")
+    habit = client.post("/v1/habits", headers=headers, json=_habit_payload()).json()
+    event_url = f"/v1/habits/{habit['id']}/events"
+
+    missing_key = client.post(
+        event_url,
+        headers=headers,
+        json={"kind": "completion", "occurred_at": "2026-12-09T20:00:00Z"},
+    )
+    invalid = client.post(
+        event_url,
+        headers=headers | {"Idempotency-Key": "invalid-time"},
+        json={
+            "kind": "completion",
+            "occurred_at": "2026-12-09T20:00:00",
+            "note": "never echo this private note",
+        },
+    )
+
+    assert missing_key.status_code == 422
+    assert missing_key.json() == {"detail": "event_idempotency_key_required"}
+    assert invalid.status_code == 422
+    assert invalid.json() == {"detail": "event_timestamp_invalid"}
+    assert "never echo this private note" not in invalid.text

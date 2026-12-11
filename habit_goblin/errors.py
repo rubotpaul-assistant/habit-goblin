@@ -25,6 +25,13 @@ class ErrorCode(StrEnum):
     SMALLEST_UNIT_INVALID = "smallest_unit_invalid"
     HABIT_CONCURRENT_UPDATE = "habit_concurrent_update"
     LIFECYCLE_TIMESTAMP_INVALID = "lifecycle_timestamp_invalid"
+    EVENT_TIMESTAMP_INVALID = "event_timestamp_invalid"
+    EVENT_QUANTITY_INVALID = "event_quantity_invalid"
+    EVENT_MEASUREMENT_INVALID = "event_measurement_invalid"
+    EVENT_NOT_FOUND = "event_not_found"
+    EVENT_CONCURRENT_UPDATE = "event_concurrent_update"
+    EVENT_IDEMPOTENCY_KEY_INVALID = "event_idempotency_key_invalid"
+    EVENT_IDEMPOTENCY_CONFLICT = "event_idempotency_conflict"
 
 
 class HabitGoblinError(Exception):

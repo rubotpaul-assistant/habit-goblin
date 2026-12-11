@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC
 from enum import StrEnum
 from math import isfinite
 from typing import TYPE_CHECKING
@@ -34,6 +35,21 @@ def _validate_cadence_days(
         raise ValidationError(ErrorCode.CADENCE_WEEKDAYS_NOT_ALLOWED)
 
 
+def _normalized_event_timestamp(value: datetime) -> datetime:
+    if value.utcoffset() is None:
+        raise ValidationError(ErrorCode.EVENT_TIMESTAMP_INVALID)
+    return value.astimezone(UTC)
+
+
+def _validate_event_measurement(*, quantity: float | None, unit: str | None) -> None:
+    if quantity is not None and (not isfinite(quantity) or quantity <= 0):
+        raise ValidationError(ErrorCode.EVENT_QUANTITY_INVALID)
+    has_quantity = quantity is not None
+    has_unit = unit is not None and bool(unit.strip())
+    if has_quantity != has_unit or (unit is not None and not has_unit):
+        raise ValidationError(ErrorCode.EVENT_MEASUREMENT_INVALID)
+
+
 class HabitState(StrEnum):
     """User-controlled lifecycle states."""
 
@@ -48,6 +64,24 @@ class Transition(StrEnum):
     PAUSE = "pause"
     RESUME = "resume"
     ARCHIVE = "archive"
+
+
+class EventKind(StrEnum):
+    """Explicit Habit observations; absent days never create events."""
+
+    COMPLETION = "completion"
+    PARTIAL = "partial"
+    INTENTIONAL_REST = "intentional_rest"
+    SKIP = "skip"
+    MISS = "miss"
+
+
+class EventOperation(StrEnum):
+    """Mutation namespaces for owner-scoped idempotency receipts."""
+
+    CREATE = "create"
+    UPDATE = "update"
+    DELETE = "delete"
 
 
 class UnsetType:
@@ -152,6 +186,66 @@ class LifecycleEvent:
     habit_id: str
     transition: Transition
     occurred_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class HabitEvent:
+    """One owner-authored observation at an explicit effective instant."""
+
+    id: str
+    owner_id: str
+    habit_id: str
+    kind: EventKind
+    occurred_at: datetime
+    created_at: datetime
+    quantity: float | None = None
+    unit: str | None = None
+    note: str | None = None
+    version: int = 0
+    replayed: bool = field(default=False, compare=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "occurred_at",
+            _normalized_event_timestamp(self.occurred_at),
+        )
+        object.__setattr__(
+            self,
+            "created_at",
+            _normalized_event_timestamp(self.created_at),
+        )
+        _validate_event_measurement(quantity=self.quantity, unit=self.unit)
+
+
+@dataclass(frozen=True, slots=True)
+class EventPatch:
+    """Correctable event fields with explicit sensitive-note clearing."""
+
+    kind: EventKind | UnsetType = UNSET
+    occurred_at: datetime | UnsetType = UNSET
+    quantity: float | UnsetType | None = UNSET
+    unit: str | UnsetType | None = UNSET
+    note: str | UnsetType | None = UNSET
+
+
+@dataclass(frozen=True, slots=True)
+class IdempotencyRequest:
+    """A payload fingerprint scoped to one owner and mutation operation."""
+
+    owner_id: str
+    operation: EventOperation
+    key: str
+    request_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class EventDeletionReceipt:
+    """Durable proof that an idempotent delete completed."""
+
+    event_id: str
+    deleted: bool = True
+    replayed: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from copy import deepcopy
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from threading import RLock
 from typing import TYPE_CHECKING, Protocol
@@ -12,8 +13,13 @@ from typing import TYPE_CHECKING, Protocol
 from habit_goblin.domain import (
     Cadence,
     CadenceRevision,
+    EventDeletionReceipt,
+    EventKind,
+    EventOperation,
     Habit,
+    HabitEvent,
     HabitState,
+    IdempotencyRequest,
     LifecycleEvent,
     Transition,
 )
@@ -55,14 +61,69 @@ class HabitRepository(Protocol):
         """Return lifecycle transitions in occurrence order."""
         ...
 
+    def replay_event_mutation(
+        self, request: IdempotencyRequest
+    ) -> HabitEvent | EventDeletionReceipt | None:
+        """Replay a matching mutation or reject changed key reuse."""
+        ...
+
+    def create_event(
+        self,
+        event: HabitEvent,
+        *,
+        idempotency: IdempotencyRequest,
+    ) -> HabitEvent | EventDeletionReceipt:
+        """Persist one owner-authored Habit observation."""
+        ...
+
+    def list_events(self, habit_id: str) -> list[HabitEvent]:
+        """Return observations in effective-time order."""
+        ...
+
+    def get_event(self, event_id: str) -> HabitEvent | None:
+        """Load one observation by its service-owned identifier."""
+        ...
+
+    def save_event(
+        self,
+        event: HabitEvent,
+        *,
+        expected_version: int,
+        idempotency: IdempotencyRequest,
+    ) -> HabitEvent | EventDeletionReceipt:
+        """Persist a correction using optimistic concurrency."""
+        ...
+
+    def delete_event(
+        self,
+        event_id: str,
+        *,
+        expected_version: int,
+        idempotency: IdempotencyRequest,
+    ) -> EventDeletionReceipt:
+        """Delete an observation using optimistic concurrency."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class _IdempotencyReceipt:
+    request_hash: str
+    event_id: str
+    deleted: bool
+
 
 class InMemoryHabitRepository:
     """Isolated repository used by domain tests and local adapters."""
 
     def __init__(self) -> None:
+        self._lock = RLock()
         self._habits: dict[str, Habit] = {}
         self._cadences: dict[str, list[CadenceRevision]] = {}
         self._events: dict[str, list[LifecycleEvent]] = {}
+        self._habit_events: dict[str, list[HabitEvent]] = {}
+        self._idempotency_receipts: dict[
+            tuple[str, EventOperation, str], _IdempotencyReceipt
+        ] = {}
 
     def create_habit(self, habit: Habit, revision: CadenceRevision) -> None:
         self._habits[habit.id] = deepcopy(habit)
@@ -103,6 +164,127 @@ class InMemoryHabitRepository:
         events = self._events.get(habit_id, [])
         return deepcopy(sorted(events, key=lambda event: event.occurred_at))
 
+    def replay_event_mutation(
+        self, request: IdempotencyRequest
+    ) -> HabitEvent | EventDeletionReceipt | None:
+        with self._lock:
+            return self._replay_event_mutation(request)
+
+    def _replay_event_mutation(
+        self, request: IdempotencyRequest
+    ) -> HabitEvent | EventDeletionReceipt | None:
+        receipt = self._idempotency_receipts.get(self._receipt_key(request))
+        if receipt is None:
+            return None
+        if receipt.request_hash != request.request_hash:
+            raise ConflictError(ErrorCode.EVENT_IDEMPOTENCY_CONFLICT)
+        event = self._get_event(receipt.event_id)
+        if receipt.deleted or event is None:
+            return EventDeletionReceipt(event_id=receipt.event_id, replayed=True)
+        return replace(event, replayed=True)
+
+    def create_event(
+        self,
+        event: HabitEvent,
+        *,
+        idempotency: IdempotencyRequest,
+    ) -> HabitEvent | EventDeletionReceipt:
+        with self._lock:
+            replayed = self._replay_event_mutation(idempotency)
+            if replayed is not None:
+                return replayed
+            self._habit_events.setdefault(event.habit_id, []).append(deepcopy(event))
+            self._store_receipt(idempotency, event_id=event.id, deleted=False)
+            return event
+
+    def list_events(self, habit_id: str) -> list[HabitEvent]:
+        events = self._habit_events.get(habit_id, [])
+        return deepcopy(
+            sorted(
+                events,
+                key=lambda event: (event.occurred_at, event.created_at, event.id),
+            )
+        )
+
+    def get_event(self, event_id: str) -> HabitEvent | None:
+        with self._lock:
+            return self._get_event(event_id)
+
+    def _get_event(self, event_id: str) -> HabitEvent | None:
+        for events in self._habit_events.values():
+            for event in events:
+                if event.id == event_id:
+                    return deepcopy(event)
+        return None
+
+    def save_event(
+        self,
+        event: HabitEvent,
+        *,
+        expected_version: int,
+        idempotency: IdempotencyRequest,
+    ) -> HabitEvent | EventDeletionReceipt:
+        with self._lock:
+            replayed = self._replay_event_mutation(idempotency)
+            if replayed is not None:
+                return replayed
+            events = self._habit_events.get(event.habit_id, [])
+            for index, stored in enumerate(events):
+                if stored.id != event.id:
+                    continue
+                if stored.version != expected_version:
+                    raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
+                saved = replace(event, version=expected_version + 1)
+                events[index] = deepcopy(saved)
+                self._store_receipt(idempotency, event_id=event.id, deleted=False)
+                return saved
+            raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
+
+    def delete_event(
+        self,
+        event_id: str,
+        *,
+        expected_version: int,
+        idempotency: IdempotencyRequest,
+    ) -> EventDeletionReceipt:
+        with self._lock:
+            replayed = self._replay_event_mutation(idempotency)
+            if isinstance(replayed, EventDeletionReceipt):
+                return replayed
+            for events in self._habit_events.values():
+                for index, stored in enumerate(events):
+                    if stored.id != event_id:
+                        continue
+                    if stored.version != expected_version:
+                        raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
+                    del events[index]
+                    self._store_receipt(
+                        idempotency,
+                        event_id=event_id,
+                        deleted=True,
+                    )
+                    return EventDeletionReceipt(event_id=event_id)
+            raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
+
+    @staticmethod
+    def _receipt_key(
+        request: IdempotencyRequest,
+    ) -> tuple[str, EventOperation, str]:
+        return (request.owner_id, request.operation, request.key)
+
+    def _store_receipt(
+        self,
+        request: IdempotencyRequest,
+        *,
+        event_id: str,
+        deleted: bool,
+    ) -> None:
+        self._idempotency_receipts[self._receipt_key(request)] = _IdempotencyReceipt(
+            request_hash=request.request_hash,
+            event_id=event_id,
+            deleted=deleted,
+        )
+
     def _assert_current_version(self, habit: Habit) -> None:
         stored = self._habits.get(habit.id)
         if stored is None or stored.version != habit.version:
@@ -111,6 +293,7 @@ class InMemoryHabitRepository:
 
 _SCHEMA = """
 PRAGMA foreign_keys = ON;
+PRAGMA secure_delete = ON;
 
 CREATE TABLE IF NOT EXISTS habits (
     id TEXT PRIMARY KEY,
@@ -142,6 +325,33 @@ CREATE TABLE IF NOT EXISTS lifecycle_events (
     habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
     transition TEXT NOT NULL,
     occurred_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS habit_events (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    owner_id TEXT NOT NULL,
+    habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    occurred_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    quantity REAL,
+    unit TEXT,
+    note TEXT,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS habit_events_effective_time
+ON habit_events(habit_id, occurred_at, created_at, sequence);
+
+CREATE TABLE IF NOT EXISTS event_idempotency_receipts (
+    owner_id TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    deleted INTEGER NOT NULL,
+    PRIMARY KEY (owner_id, operation, idempotency_key)
 );
 """
 
@@ -339,6 +549,201 @@ class SqliteHabitRepository:
             for row in rows
         ]
         return events
+
+    def replay_event_mutation(
+        self, request: IdempotencyRequest
+    ) -> HabitEvent | EventDeletionReceipt | None:
+        with self._lock:
+            row = self._connection.execute(
+                """
+                SELECT request_hash, event_id, deleted
+                FROM event_idempotency_receipts
+                WHERE owner_id = ? AND operation = ? AND idempotency_key = ?
+                """,
+                (request.owner_id, request.operation.value, request.key),
+            ).fetchone()
+            if row is None:
+                return None
+            if row["request_hash"] != request.request_hash:
+                raise ConflictError(ErrorCode.EVENT_IDEMPOTENCY_CONFLICT)
+            event = self._get_event(str(row["event_id"]))
+            if bool(row["deleted"]) or event is None:
+                return EventDeletionReceipt(
+                    event_id=str(row["event_id"]),
+                    replayed=True,
+                )
+            return replace(event, replayed=True)
+
+    def create_event(
+        self,
+        event: HabitEvent,
+        *,
+        idempotency: IdempotencyRequest,
+    ) -> HabitEvent | EventDeletionReceipt:
+        try:
+            with self._lock, self._connection:
+                self._insert_receipt(idempotency, event_id=event.id, deleted=False)
+                self._connection.execute(
+                    """
+                INSERT INTO habit_events (
+                    id, owner_id, habit_id, kind, occurred_at, created_at,
+                    quantity, unit, note, version
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                    (
+                        event.id,
+                        event.owner_id,
+                        event.habit_id,
+                        event.kind.value,
+                        event.occurred_at.isoformat(),
+                        event.created_at.isoformat(),
+                        event.quantity,
+                        event.unit,
+                        event.note,
+                        event.version,
+                    ),
+                )
+        except sqlite3.IntegrityError as error:
+            return self._replay_after_integrity_error(idempotency, error)
+        return event
+
+    def list_events(self, habit_id: str) -> list[HabitEvent]:
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT id, owner_id, kind, occurred_at, created_at,
+                       quantity, unit, note, version
+                FROM habit_events
+                WHERE habit_id = ?
+                ORDER BY occurred_at, created_at, sequence
+                """,
+                (habit_id,),
+            ).fetchall()
+        return [self._event_from_row(row=row, habit_id=habit_id) for row in rows]
+
+    def get_event(self, event_id: str) -> HabitEvent | None:
+        with self._lock:
+            return self._get_event(event_id)
+
+    def _get_event(self, event_id: str) -> HabitEvent | None:
+        row = self._connection.execute(
+            """
+                SELECT id, owner_id, habit_id, kind, occurred_at, created_at,
+                       quantity, unit, note, version
+                FROM habit_events
+                WHERE id = ?
+                """,
+            (event_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return self._event_from_row(row=row, habit_id=row["habit_id"])
+
+    def save_event(
+        self,
+        event: HabitEvent,
+        *,
+        expected_version: int,
+        idempotency: IdempotencyRequest,
+    ) -> HabitEvent | EventDeletionReceipt:
+        try:
+            with self._lock, self._connection:
+                self._insert_receipt(idempotency, event_id=event.id, deleted=False)
+                result = self._connection.execute(
+                    """
+                UPDATE habit_events SET
+                    kind = ?, occurred_at = ?, quantity = ?, unit = ?, note = ?,
+                    version = version + 1
+                WHERE id = ? AND habit_id = ? AND version = ?
+                """,
+                    (
+                        event.kind.value,
+                        event.occurred_at.isoformat(),
+                        event.quantity,
+                        event.unit,
+                        event.note,
+                        event.id,
+                        event.habit_id,
+                        expected_version,
+                    ),
+                )
+                if result.rowcount != 1:
+                    raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
+        except sqlite3.IntegrityError as error:
+            return self._replay_after_integrity_error(idempotency, error)
+        return replace(event, version=expected_version + 1)
+
+    def delete_event(
+        self,
+        event_id: str,
+        *,
+        expected_version: int,
+        idempotency: IdempotencyRequest,
+    ) -> EventDeletionReceipt:
+        try:
+            with self._lock, self._connection:
+                self._insert_receipt(idempotency, event_id=event_id, deleted=True)
+                result = self._connection.execute(
+                    "DELETE FROM habit_events WHERE id = ? AND version = ?",
+                    (event_id, expected_version),
+                )
+                if result.rowcount != 1:
+                    raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
+        except sqlite3.IntegrityError as error:
+            replayed = self._replay_after_integrity_error(idempotency, error)
+            if isinstance(replayed, EventDeletionReceipt):
+                return replayed
+            raise ConflictError(ErrorCode.EVENT_IDEMPOTENCY_CONFLICT) from error
+        return EventDeletionReceipt(event_id=event_id)
+
+    def _insert_receipt(
+        self,
+        request: IdempotencyRequest,
+        *,
+        event_id: str,
+        deleted: bool,
+    ) -> None:
+        self._connection.execute(
+            """
+            INSERT INTO event_idempotency_receipts (
+                owner_id, operation, idempotency_key, request_hash, event_id, deleted
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                request.owner_id,
+                request.operation.value,
+                request.key,
+                request.request_hash,
+                event_id,
+                int(deleted),
+            ),
+        )
+
+    def _replay_after_integrity_error(
+        self,
+        request: IdempotencyRequest,
+        error: sqlite3.IntegrityError,
+    ) -> HabitEvent | EventDeletionReceipt:
+        replayed = self.replay_event_mutation(request)
+        if replayed is None:
+            raise error
+        return replayed
+
+    @staticmethod
+    def _event_from_row(*, row: sqlite3.Row, habit_id: str) -> HabitEvent:
+        quantity = row["quantity"]
+        return HabitEvent(
+            id=row["id"],
+            owner_id=row["owner_id"],
+            habit_id=habit_id,
+            kind=EventKind(row["kind"]),
+            occurred_at=datetime.fromisoformat(row["occurred_at"]),
+            created_at=datetime.fromisoformat(row["created_at"]),
+            quantity=float(quantity) if quantity is not None else None,
+            unit=row["unit"],
+            note=row["note"],
+            version=int(row["version"]),
+        )
 
     @staticmethod
     def _habit_values(habit: Habit) -> tuple[object, ...]:

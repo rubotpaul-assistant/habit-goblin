@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+from datetime import date, datetime
 from math import isfinite
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -9,9 +12,15 @@ from uuid import uuid4
 from habit_goblin.domain import (
     Cadence,
     CadenceRevision,
+    EventDeletionReceipt,
+    EventKind,
+    EventOperation,
+    EventPatch,
     Habit,
+    HabitEvent,
     HabitPatch,
     HabitState,
+    IdempotencyRequest,
     LifecycleEvent,
     Transition,
     TransitionResult,
@@ -26,8 +35,6 @@ from habit_goblin.errors import (
 )
 
 if TYPE_CHECKING:
-    from datetime import date, datetime
-
     from habit_goblin.repository import HabitRepository
 
 
@@ -180,6 +187,224 @@ class HabitService:
         """Return real lifecycle transitions for an owned Habit."""
         self.get_habit(owner_id=owner_id, habit_id=habit_id)
         return self._repository.lifecycle_history(habit_id)
+
+    def create_event(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        kind: EventKind,
+        occurred_at: datetime,
+        created_at: datetime,
+        quantity: float | None = None,
+        unit: str | None = None,
+        note: str | None = None,
+        idempotency_key: str,
+    ) -> HabitEvent:
+        """Record one explicit observation for an owned Habit."""
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        event = HabitEvent(
+            id=str(uuid4()),
+            owner_id=owner_id,
+            habit_id=habit_id,
+            kind=kind,
+            occurred_at=occurred_at,
+            created_at=created_at,
+            quantity=quantity,
+            unit=unit,
+            note=note,
+        )
+        request = self._idempotency_request(
+            owner_id=owner_id,
+            operation=EventOperation.CREATE,
+            key=idempotency_key,
+            payload=self._event_payload(event),
+        )
+        replayed = self._repository.replay_event_mutation(request)
+        if replayed is not None:
+            return self._require_replayed_event(replayed)
+        saved = self._repository.create_event(event, idempotency=request)
+        return self._require_replayed_event(saved)
+
+    def list_events(self, *, owner_id: str, habit_id: str) -> list[HabitEvent]:
+        """Return effective-time observations for an owned Habit."""
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        return self._repository.list_events(habit_id)
+
+    def update_event(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        event_id: str,
+        expected_version: int,
+        patch: EventPatch,
+        idempotency_key: str,
+    ) -> HabitEvent:
+        """Correct mutable observation facts without rewriting creation time."""
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        request = self._idempotency_request(
+            owner_id=owner_id,
+            operation=EventOperation.UPDATE,
+            key=idempotency_key,
+            payload={
+                "habit_id": habit_id,
+                "event_id": event_id,
+                "expected_version": expected_version,
+                "patch": self._event_patch_payload(patch),
+            },
+        )
+        replayed = self._repository.replay_event_mutation(request)
+        if replayed is not None:
+            return self._require_replayed_event(replayed)
+        event = self._owned_event(
+            owner_id=owner_id,
+            habit_id=habit_id,
+            event_id=event_id,
+        )
+        if event.version != expected_version:
+            replayed = self._repository.replay_event_mutation(request)
+            if replayed is not None:
+                return self._require_replayed_event(replayed)
+            raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
+        corrected = HabitEvent(
+            id=event.id,
+            owner_id=event.owner_id,
+            habit_id=event.habit_id,
+            kind=event.kind if isinstance(patch.kind, UnsetType) else patch.kind,
+            occurred_at=(
+                event.occurred_at
+                if isinstance(patch.occurred_at, UnsetType)
+                else patch.occurred_at
+            ),
+            created_at=event.created_at,
+            quantity=(
+                event.quantity
+                if isinstance(patch.quantity, UnsetType)
+                else patch.quantity
+            ),
+            unit=event.unit if isinstance(patch.unit, UnsetType) else patch.unit,
+            note=event.note if isinstance(patch.note, UnsetType) else patch.note,
+            version=event.version,
+        )
+        saved = self._repository.save_event(
+            corrected,
+            expected_version=expected_version,
+            idempotency=request,
+        )
+        return self._require_replayed_event(saved)
+
+    def delete_event(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        event_id: str,
+        expected_version: int,
+        idempotency_key: str,
+    ) -> EventDeletionReceipt:
+        """Delete an owned observation without fabricating replacement history."""
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        request = self._idempotency_request(
+            owner_id=owner_id,
+            operation=EventOperation.DELETE,
+            key=idempotency_key,
+            payload={
+                "habit_id": habit_id,
+                "event_id": event_id,
+                "expected_version": expected_version,
+            },
+        )
+        replayed = self._repository.replay_event_mutation(request)
+        if isinstance(replayed, EventDeletionReceipt):
+            return replayed
+        try:
+            self._owned_event(
+                owner_id=owner_id,
+                habit_id=habit_id,
+                event_id=event_id,
+            )
+        except NotFoundError:
+            replayed = self._repository.replay_event_mutation(request)
+            if isinstance(replayed, EventDeletionReceipt):
+                return replayed
+            raise
+        return self._repository.delete_event(
+            event_id,
+            expected_version=expected_version,
+            idempotency=request,
+        )
+
+    @staticmethod
+    def _event_payload(event: HabitEvent) -> dict[str, object]:
+        return {
+            "habit_id": event.habit_id,
+            "kind": event.kind.value,
+            "occurred_at": event.occurred_at.isoformat(),
+            "quantity": event.quantity,
+            "unit": event.unit,
+            "note": event.note,
+        }
+
+    @staticmethod
+    def _event_patch_payload(patch: EventPatch) -> dict[str, object]:
+        return {
+            "kind": HabitService._canonical_patch_value(patch.kind),
+            "occurred_at": HabitService._canonical_patch_value(patch.occurred_at),
+            "quantity": HabitService._canonical_patch_value(patch.quantity),
+            "unit": HabitService._canonical_patch_value(patch.unit),
+            "note": HabitService._canonical_patch_value(patch.note),
+        }
+
+    @staticmethod
+    def _canonical_patch_value(value: object) -> object:
+        if isinstance(value, UnsetType):
+            return {"omitted": True}
+        if isinstance(value, EventKind):
+            return value.value
+        if isinstance(value, datetime):
+            return value.isoformat()
+        return value
+
+    @staticmethod
+    def _idempotency_request(
+        *,
+        owner_id: str,
+        operation: EventOperation,
+        key: str,
+        payload: dict[str, object],
+    ) -> IdempotencyRequest:
+        clean_key = key.strip()
+        if not clean_key or len(clean_key) > 200:
+            raise ValidationError(ErrorCode.EVENT_IDEMPOTENCY_KEY_INVALID)
+        encoded = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+        return IdempotencyRequest(
+            owner_id=owner_id,
+            operation=operation,
+            key=clean_key,
+            request_hash=hashlib.sha256(encoded).hexdigest(),
+        )
+
+    @staticmethod
+    def _require_replayed_event(
+        result: HabitEvent | EventDeletionReceipt,
+    ) -> HabitEvent:
+        if isinstance(result, EventDeletionReceipt):
+            raise NotFoundError(ErrorCode.EVENT_NOT_FOUND)
+        return result
+
+    def _owned_event(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        event_id: str,
+    ) -> HabitEvent:
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        event = self._repository.get_event(event_id)
+        if event is None or event.owner_id != owner_id or event.habit_id != habit_id:
+            raise NotFoundError(ErrorCode.EVENT_NOT_FOUND)
+        return event
 
     def _build_cadence_revision(
         self, *, habit: Habit, patch: HabitPatch, today: date
