@@ -6,6 +6,7 @@ import json
 import sqlite3
 from copy import deepcopy
 from datetime import UTC, date, datetime
+from threading import RLock
 from typing import TYPE_CHECKING, Protocol
 
 from habit_goblin.domain import (
@@ -180,13 +181,24 @@ class SqliteHabitRepository:
     """Durable SQLite repository owned exclusively by Habit Goblin."""
 
     def __init__(self, database: str | Path) -> None:
-        self._connection = sqlite3.connect(database)
+        self._lock = RLock()
+        self._connection = sqlite3.connect(database, check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
         self._connection.executescript(_SCHEMA)
 
+    def is_ready(self) -> bool:
+        """Return whether the service-owned database accepts a simple query."""
+        with self._lock:
+            try:
+                row = self._connection.execute("SELECT 1").fetchone()
+            except sqlite3.Error:
+                return False
+            return row is not None and row[0] == 1
+
     def close(self) -> None:
         """Close the underlying database connection."""
-        self._connection.close()
+        with self._lock:
+            self._connection.close()
 
     def __enter__(self) -> SqliteHabitRepository:
         return self
@@ -200,7 +212,7 @@ class SqliteHabitRepository:
         self.close()
 
     def create_habit(self, habit: Habit, revision: CadenceRevision) -> None:
-        with self._connection:
+        with self._lock, self._connection:
             self._insert_habit(habit)
             self._insert_cadence_revision(revision)
 
@@ -217,9 +229,10 @@ class SqliteHabitRepository:
         )
 
     def get_habit(self, habit_id: str) -> Habit | None:
-        row = self._connection.execute(
-            "SELECT * FROM habits WHERE id = ?", (habit_id,)
-        ).fetchone()
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM habits WHERE id = ?", (habit_id,)
+            ).fetchone()
         return self._habit_from_row(row) if row is not None else None
 
     def save_habit(
@@ -227,11 +240,12 @@ class SqliteHabitRepository:
         habit: Habit,
         cadence_revision: CadenceRevision | None = None,
     ) -> None:
-        with self._connection:
-            next_version = self._update_habit(habit)
-            if cadence_revision is not None:
-                self._insert_cadence_revision(cadence_revision)
-        habit.version = next_version
+        with self._lock:
+            with self._connection:
+                next_version = self._update_habit(habit)
+                if cadence_revision is not None:
+                    self._insert_cadence_revision(cadence_revision)
+            habit.version = next_version
 
     def _update_habit(self, habit: Habit) -> int:
         values = self._habit_values(habit)
@@ -264,21 +278,23 @@ class SqliteHabitRepository:
         )
 
     def save_transition(self, habit: Habit, event: LifecycleEvent) -> None:
-        with self._connection:
-            next_version = self._update_habit(habit)
-            self._insert_lifecycle_event(event)
-        habit.version = next_version
+        with self._lock:
+            with self._connection:
+                next_version = self._update_habit(habit)
+                self._insert_lifecycle_event(event)
+            habit.version = next_version
 
     def cadence_history(self, habit_id: str) -> list[CadenceRevision]:
-        rows = self._connection.execute(
-            """
-            SELECT effective_on, cadence_json
-            FROM cadence_revisions
-            WHERE habit_id = ?
-            ORDER BY effective_on
-            """,
-            (habit_id,),
-        ).fetchall()
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT effective_on, cadence_json
+                FROM cadence_revisions
+                WHERE habit_id = ?
+                ORDER BY effective_on
+                """,
+                (habit_id,),
+            ).fetchall()
         return [
             CadenceRevision(
                 habit_id=habit_id,
@@ -303,15 +319,16 @@ class SqliteHabitRepository:
         )
 
     def lifecycle_history(self, habit_id: str) -> list[LifecycleEvent]:
-        rows = self._connection.execute(
-            """
-            SELECT id, transition, occurred_at
-            FROM lifecycle_events
-            WHERE habit_id = ?
-            ORDER BY occurred_at, sequence
-            """,
-            (habit_id,),
-        ).fetchall()
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT id, transition, occurred_at
+                FROM lifecycle_events
+                WHERE habit_id = ?
+                ORDER BY occurred_at, sequence
+                """,
+                (habit_id,),
+            ).fetchall()
         events = [
             LifecycleEvent(
                 id=row["id"],

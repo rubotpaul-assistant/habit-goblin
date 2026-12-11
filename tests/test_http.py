@@ -1,0 +1,125 @@
+"""HTTP contract tests over the shared Habit application service."""
+
+from datetime import UTC, datetime, timedelta
+
+from fastapi.testclient import TestClient
+
+from habit_goblin.auth import OwnerTokenCodec
+from habit_goblin.http import create_app
+from habit_goblin.repository import InMemoryHabitRepository
+from habit_goblin.service import HabitService
+
+NOW = datetime(2026, 12, 9, 20, tzinfo=UTC)
+
+
+def _client() -> tuple[TestClient, OwnerTokenCodec]:
+    codec = OwnerTokenCodec(secret=b"test-only-owner-token-key", now=lambda: NOW)
+    service = HabitService(InMemoryHabitRepository())
+    return TestClient(create_app(service=service, tokens=codec)), codec
+
+
+def _authorization(codec: OwnerTokenCodec, owner_id: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {codec.issue(owner_id=owner_id)}"}
+
+
+def _habit_payload() -> dict[str, object]:
+    return {
+        "name": "Morning walk",
+        "start_date": "2026-12-09",
+        "smallest_completion_unit": 1,
+        "cadence": {
+            "target": 15,
+            "target_unit": "minutes",
+            "frequency_unit": "per_day",
+            "days_of_week": [],
+        },
+    }
+
+
+def test_http_requires_authenticated_owner() -> None:
+    client, _codec = _client()
+    response = client.post("/v1/habits", json={})
+    assert response.status_code == 401
+    assert response.json() == {"detail": "owner_token_required"}
+
+
+def test_readiness_reports_unavailable_storage() -> None:
+    """Return a non-success status when the owned persistence layer is unavailable."""
+    codec = OwnerTokenCodec(secret=b"test-only-owner-token-key", now=lambda: NOW)
+    service = HabitService(InMemoryHabitRepository())
+    client = TestClient(create_app(service=service, tokens=codec, readiness=bool))
+
+    payload = (response := client.get("/health/ready")).json()
+
+    assert response.status_code == 503
+    assert payload == {"status": "not_ready"}
+
+
+def test_create_get_and_transition_use_token_owner() -> None:
+    client, codec = _client()
+    headers = _authorization(codec, "adepthood:user:42")
+    created = client.post("/v1/habits", headers=headers, json=_habit_payload())
+    habit_id = created.json()["id"]
+    fetched = client.get(f"/v1/habits/{habit_id}", headers=headers)
+    paused = client.post(
+        f"/v1/habits/{habit_id}/transitions/pause",
+        headers=headers,
+        json={"occurred_at": "2026-12-09T20:00:00Z"},
+    )
+    assert created.status_code == 201
+    assert fetched.json()["owner_id"] == "adepthood:user:42"
+    assert paused.json()["changed"] is True
+    assert paused.json()["habit"]["state"] == "paused"
+
+
+def test_http_rejects_cross_owner_access() -> None:
+    client, codec = _client()
+    created = client.post(
+        "/v1/habits",
+        headers=_authorization(codec, "owner-a"),
+        json=_habit_payload(),
+    )
+    response = client.get(
+        f"/v1/habits/{created.json()['id']}",
+        headers=_authorization(codec, "owner-b"),
+    )
+    assert response.status_code == 403
+    assert response.json() == {"detail": "habit_forbidden"}
+
+
+def test_expired_owner_token_is_rejected() -> None:
+    client, codec = _client()
+    expired = codec.issue(owner_id="owner-a", expires_at=NOW - timedelta(seconds=1))
+    response = client.get(
+        "/v1/habits/missing",
+        headers={"Authorization": f"Bearer {expired}"},
+    )
+    assert response.status_code == 401
+    assert response.json() == {"detail": "owner_token_invalid"}
+
+
+def test_patch_distinguishes_omitted_fields_from_explicit_null() -> None:
+    client, codec = _client()
+    headers = _authorization(codec, "owner-a")
+    payload = _habit_payload()
+    payload["intention"] = "Get outside before work"
+    created = client.post("/v1/habits", headers=headers, json=payload)
+    habit_id = created.json()["id"]
+
+    preserved = client.patch(
+        f"/v1/habits/{habit_id}",
+        headers=headers,
+        json={"review_date": "2026-12-31"},
+    )
+    cleared = client.patch(
+        f"/v1/habits/{habit_id}",
+        headers=headers,
+        json={"intention": None},
+    )
+
+    assert preserved.status_code == 200
+    assert preserved.json()["name"] == "Morning walk"
+    assert preserved.json()["intention"] == "Get outside before work"
+    assert preserved.json()["review_date"] == "2026-12-31"
+    assert cleared.status_code == 200
+    assert cleared.json()["intention"] is None

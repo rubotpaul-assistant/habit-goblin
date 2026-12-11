@@ -31,16 +31,24 @@ pre-commit install
 
 ## Usage
 
-Run the Hello World application:
+Habit Goblin requires a service-owned SQLite path and a token signing key in
+the OS keyring. Store a randomly generated key once; the keyring command
+prompts for the value without placing it in shell history or the process
+environment. The issuer and audience default to `habit-goblin` and may be
+overridden for a trusted adapter deployment.
 
 ```bash
+python -m keyring set habit-goblin owner-token-signing-key
+export HABIT_GOBLIN_DATABASE=/var/lib/habit-goblin/habits.sqlite3
+export HABIT_GOBLIN_TOKEN_ISSUER=adepthood
+export HABIT_GOBLIN_TOKEN_AUDIENCE=habit-goblin
 python -m habit_goblin.main
 ```
 
-Expected output:
-```
-Hello from habit-goblin!
-```
+The ASGI factory is
+`habit_goblin.main:create_app_from_environment`. Liveness is available at
+`/health`; readiness, including a database query, is available at
+`/health/ready`.
 
 ## Development
 
