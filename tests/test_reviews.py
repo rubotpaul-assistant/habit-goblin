@@ -1,11 +1,20 @@
 """Atomic experiment-review acceptance tests."""
 
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from threading import Barrier, Thread
 
 import pytest
 
-from habit_goblin.domain import Cadence, HabitPatch, HabitState, ReviewDecision
+from habit_goblin.domain import (
+    Cadence,
+    ExperimentReview,
+    HabitPatch,
+    HabitState,
+    ReviewDecision,
+    ReviewIdempotencyRequest,
+)
 from habit_goblin.errors import (
     ConflictError,
     ForbiddenError,
@@ -331,6 +340,80 @@ def test_review_and_pause_effect_survive_sqlite_restart(tmp_path: Path) -> None:
         )
         assert (
             len(service.lifecycle_history(owner_id="owner-a", habit_id=habit_id)) == 1
+        )
+
+
+def test_concurrent_sqlite_review_retries_apply_one_authoritative_effect(
+    tmp_path: Path,
+) -> None:
+    """Serialize raced retries into one review and one lifecycle transition."""
+    database = tmp_path / "concurrent-reviews.sqlite3"
+    reviewed_at = datetime(2026, 12, 11, 6, tzinfo=UTC)
+    with (
+        SqliteHabitRepository(database) as first_repository,
+        SqliteHabitRepository(database) as second_repository,
+    ):
+        first = HabitService(first_repository)
+        second = HabitService(second_repository)
+        habit_id = _habit(first)
+        barrier = Barrier(2)
+
+        def synchronize(
+            replay_review: Callable[
+                [ReviewIdempotencyRequest], ExperimentReview | None
+            ],
+        ) -> Callable[[ReviewIdempotencyRequest], ExperimentReview | None]:
+            def synchronized_replay(
+                request: ReviewIdempotencyRequest,
+            ) -> ExperimentReview | None:
+                replayed = replay_review(request)
+                if replayed is None:
+                    barrier.wait()
+                return replayed
+
+            return synchronized_replay
+
+        for repository in (first_repository, second_repository):
+            repository.replay_review = synchronize(  # type: ignore[assignment]
+                repository.replay_review
+            )
+
+        reviews = []
+        errors = []
+
+        def review(service: HabitService) -> None:
+            try:
+                reviews.append(
+                    service.review_experiment(
+                        owner_id="owner-a",
+                        habit_id=habit_id,
+                        energy_answer="steady",
+                        friction_answer="calendar helped",
+                        decision=ReviewDecision.PAUSE,
+                        reviewed_at=reviewed_at,
+                        today=reviewed_at.date(),
+                        idempotency_key="concurrent-review",
+                    )
+                )
+            except Exception as error:  # pragma: no cover - asserted below
+                errors.append(error)
+
+        threads = [
+            Thread(target=review, args=(service,)) for service in (first, second)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert not errors
+        assert len(reviews) == 2
+        assert len({review.id for review in reviews}) == 1
+        assert sorted(review.replayed for review in reviews) == [False, True]
+        assert len(first.list_reviews(owner_id="owner-a", habit_id=habit_id)) == 1
+        assert len(first.lifecycle_history(owner_id="owner-a", habit_id=habit_id)) == 1
+        assert first.get_habit(owner_id="owner-a", habit_id=habit_id).state is (
+            HabitState.PAUSED
         )
 
 
