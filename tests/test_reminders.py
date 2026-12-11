@@ -28,6 +28,81 @@ from habit_goblin.repository import InMemoryHabitRepository, SqliteHabitReposito
 from habit_goblin.service import HabitService
 
 
+class _ReminderDeleteRaceRepository(InMemoryHabitRepository):
+    """Commit an identical delete between replay and ownership checks."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._race_reminder_id: str | None = None
+        self._race_expected_version = 0
+        self._race_request: ReminderIdempotencyRequest | None = None
+
+    def arm_delete_race(self, reminder_id: str, *, expected_version: int) -> None:
+        self._race_reminder_id = reminder_id
+        self._race_expected_version = expected_version
+
+    def replay_reminder_mutation(
+        self, request: ReminderIdempotencyRequest
+    ) -> Reminder | ReminderDeletionReceipt | None:
+        if (
+            self._race_reminder_id is not None
+            and request.operation is ReminderOperation.DELETE
+            and self._race_request is None
+        ):
+            self._race_request = request
+        return super().replay_reminder_mutation(request)
+
+    def get_reminder(self, reminder_id: str) -> Reminder | None:
+        if reminder_id == self._race_reminder_id and self._race_request is not None:
+            race_request = self._race_request
+            self._race_reminder_id = None
+            self._race_request = None
+            super().delete_reminder(
+                reminder_id,
+                expected_version=self._race_expected_version,
+                idempotency=race_request,
+            )
+            return None
+        return super().get_reminder(reminder_id)
+
+
+class _ReminderUpdateRaceRepository(InMemoryHabitRepository):
+    """Commit an identical update between replay and version checks."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._race_reminder: Reminder | None = None
+        self._race_request: ReminderIdempotencyRequest | None = None
+
+    def arm_update_race(self, reminder: Reminder) -> None:
+        self._race_reminder = reminder
+
+    def replay_reminder_mutation(
+        self, request: ReminderIdempotencyRequest
+    ) -> Reminder | ReminderDeletionReceipt | None:
+        if (
+            self._race_reminder is not None
+            and request.operation is ReminderOperation.UPDATE
+            and self._race_request is None
+        ):
+            self._race_request = request
+        return super().replay_reminder_mutation(request)
+
+    def get_reminder(self, reminder_id: str) -> Reminder | None:
+        if self._race_reminder is not None and self._race_reminder.id == reminder_id:
+            race_reminder = self._race_reminder
+            race_request = self._race_request
+            self._race_reminder = None
+            self._race_request = None
+            if race_request is not None:
+                super().save_reminder(
+                    race_reminder,
+                    expected_version=race_reminder.version,
+                    idempotency=race_request,
+                )
+        return super().get_reminder(reminder_id)
+
+
 @pytest.fixture
 def service() -> HabitService:
     """Create an isolated reminder service."""
@@ -250,6 +325,60 @@ def test_reminder_validation_and_conflicts_have_stable_errors(
             patch=ReminderPatch(local_time=time(9)),
             idempotency_key="missing-update",
         )
+
+
+def test_raced_identical_reminder_update_replays_durable_winner() -> None:
+    """Return the committed update when it lands after the first receipt lookup."""
+    repository = _ReminderUpdateRaceRepository()
+    service = HabitService(repository)
+    habit_id = _habit(service)
+    created = service.create_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        local_time=time(7),
+        timezone="UTC",
+        idempotency_key="create-raced-update",
+    )
+    repository.arm_update_race(replace(created, local_time=time(8)))
+
+    replayed = service.update_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        reminder_id=created.id,
+        expected_version=0,
+        patch=ReminderPatch(local_time=time(8)),
+        idempotency_key="raced-update",
+    )
+
+    assert replayed.local_time == time(8)
+    assert replayed.version == 1
+    assert replayed.replayed
+
+
+def test_raced_identical_reminder_delete_replays_durable_winner() -> None:
+    """Return the committed receipt when deletion wins before ownership lookup."""
+    repository = _ReminderDeleteRaceRepository()
+    service = HabitService(repository)
+    habit_id = _habit(service)
+    created = service.create_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        local_time=time(7),
+        timezone="UTC",
+        idempotency_key="create-raced-delete",
+    )
+    repository.arm_delete_race(created.id, expected_version=0)
+
+    replayed = service.delete_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        reminder_id=created.id,
+        expected_version=0,
+        idempotency_key="raced-delete",
+    )
+
+    assert replayed.deleted
+    assert replayed.replayed
 
 
 def test_reminders_and_idempotency_survive_sqlite_restart(tmp_path: Path) -> None:

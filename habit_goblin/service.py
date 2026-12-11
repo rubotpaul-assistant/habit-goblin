@@ -397,6 +397,9 @@ class HabitService:
             reminder_id=reminder_id,
         )
         if reminder.version != expected_version:
+            replayed = self._repository.replay_reminder_mutation(request)
+            if replayed is not None:
+                return self._require_replayed_reminder(replayed)
             raise ConflictError(ErrorCode.REMINDER_CONCURRENT_UPDATE)
         local_time = (
             reminder.local_time
@@ -448,11 +451,17 @@ class HabitService:
         replayed = self._repository.replay_reminder_mutation(request)
         if isinstance(replayed, ReminderDeletionReceipt):
             return replayed
-        self._owned_reminder(
-            owner_id=owner_id,
-            habit_id=habit_id,
-            reminder_id=reminder_id,
-        )
+        try:
+            self._owned_reminder(
+                owner_id=owner_id,
+                habit_id=habit_id,
+                reminder_id=reminder_id,
+            )
+        except NotFoundError:
+            replayed = self._repository.replay_reminder_mutation(request)
+            if isinstance(replayed, ReminderDeletionReceipt):
+                return replayed
+            raise
         return self._repository.delete_reminder(
             reminder_id,
             expected_version=expected_version,
