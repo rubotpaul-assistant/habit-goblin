@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import asdict
-from datetime import date, datetime
+from datetime import UTC, date, datetime, time
 from typing import Any, TypeVar
 
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -13,7 +13,15 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import AnyHttpUrl
 
 from habit_goblin.auth import InvalidOwnerTokenError, OwnerTokenCodec
-from habit_goblin.domain import Cadence, Transition
+from habit_goblin.domain import (
+    Cadence,
+    EventKind,
+    EventPatch,
+    HabitPatch,
+    ReminderPatch,
+    ReviewDecision,
+    Transition,
+)
 from habit_goblin.errors import HabitGoblinError
 from habit_goblin.service import HabitService
 
@@ -21,6 +29,10 @@ _HABIT_SCOPE = "habits"
 _DEFAULT_ISSUER_URL = AnyHttpUrl("https://habit-goblin.local")
 _DEFAULT_RESOURCE_URL = AnyHttpUrl("https://habit-goblin.local/mcp")
 _ResultT = TypeVar("_ResultT")
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 class OwnerTokenVerifier:
@@ -67,6 +79,7 @@ def create_mcp_server(
     tokens: OwnerTokenCodec,
     issuer_url: AnyHttpUrl = _DEFAULT_ISSUER_URL,
     resource_server_url: AnyHttpUrl = _DEFAULT_RESOURCE_URL,
+    clock: Callable[[], datetime] = _utc_now,
 ) -> MCPServer[None]:
     """Build an authenticated MCP server without caller-controlled identity."""
     server: MCPServer[None] = MCPServer(
@@ -184,5 +197,266 @@ def create_mcp_server(
                 )
             )
         ]
+
+    @server.tool(name="habit_event_record")
+    def record_event(
+        habit_id: str,
+        kind: EventKind,
+        occurred_at: datetime,
+        idempotency_key: str,
+        quantity: float | None = None,
+        unit: str | None = None,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        """Record one explicit observation for an owned Habit."""
+        owner_id = _authenticated_owner()
+        return _as_json(
+            _domain_call(
+                lambda: service.create_event(
+                    owner_id=owner_id,
+                    habit_id=habit_id,
+                    kind=kind,
+                    occurred_at=occurred_at,
+                    created_at=clock(),
+                    quantity=quantity,
+                    unit=unit,
+                    note=note,
+                    idempotency_key=idempotency_key,
+                )
+            )
+        )
+
+    @server.tool(name="habit_events_list")
+    def list_events(habit_id: str) -> list[dict[str, Any]]:
+        """List explicit observations for an owned Habit."""
+        owner_id = _authenticated_owner()
+        return [
+            _as_json(item)
+            for item in _domain_call(
+                lambda: service.list_events(owner_id=owner_id, habit_id=habit_id)
+            )
+        ]
+
+    @server.tool(name="habit_event_correct")
+    def correct_event(
+        habit_id: str,
+        event_id: str,
+        expected_version: int,
+        kind: EventKind,
+        occurred_at: datetime,
+        idempotency_key: str,
+        quantity: float | None = None,
+        unit: str | None = None,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        """Replace the correctable facts of one owned observation."""
+        owner_id = _authenticated_owner()
+        return _as_json(
+            _domain_call(
+                lambda: service.update_event(
+                    owner_id=owner_id,
+                    habit_id=habit_id,
+                    event_id=event_id,
+                    expected_version=expected_version,
+                    patch=EventPatch(
+                        kind=kind,
+                        occurred_at=occurred_at,
+                        quantity=quantity,
+                        unit=unit,
+                        note=note,
+                    ),
+                    idempotency_key=idempotency_key,
+                )
+            )
+        )
+
+    @server.tool(name="habit_event_delete")
+    def delete_event(
+        habit_id: str,
+        event_id: str,
+        expected_version: int,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        """Delete one owned observation with a durable retry receipt."""
+        owner_id = _authenticated_owner()
+        return _as_json(
+            _domain_call(
+                lambda: service.delete_event(
+                    owner_id=owner_id,
+                    habit_id=habit_id,
+                    event_id=event_id,
+                    expected_version=expected_version,
+                    idempotency_key=idempotency_key,
+                )
+            )
+        )
+
+    @server.tool(name="habit_review_record")
+    def record_review(
+        habit_id: str,
+        energy_answer: str,
+        friction_answer: str,
+        decision: ReviewDecision,
+        reviewed_at: datetime,
+        idempotency_key: str,
+        reflection: str | None = None,
+        revised_target: float | None = None,
+        revised_target_unit: str | None = None,
+        revised_frequency_unit: str | None = None,
+        revised_days_of_week: list[str] | None = None,
+        cadence_effective_on: date | None = None,
+    ) -> dict[str, Any]:
+        """Record an explicit experiment decision and apply it atomically."""
+        owner_id = _authenticated_owner()
+        return _as_json(
+            _domain_call(
+                lambda: service.review_experiment(
+                    owner_id=owner_id,
+                    habit_id=habit_id,
+                    energy_answer=energy_answer,
+                    friction_answer=friction_answer,
+                    decision=decision,
+                    reviewed_at=reviewed_at,
+                    today=clock().astimezone(UTC).date(),
+                    idempotency_key=idempotency_key,
+                    reflection=reflection,
+                    revision=(
+                        None
+                        if revised_target is None
+                        else HabitPatch(
+                            cadence=Cadence(
+                                target=revised_target,
+                                target_unit=revised_target_unit or "",
+                                frequency_unit=revised_frequency_unit or "",
+                                days_of_week=tuple(revised_days_of_week or ()),
+                            ),
+                            cadence_effective_on=cadence_effective_on,
+                        )
+                    ),
+                )
+            )
+        )
+
+    @server.tool(name="habit_reviews_list")
+    def list_reviews(habit_id: str) -> list[dict[str, Any]]:
+        """List experiment decisions for an owned Habit."""
+        owner_id = _authenticated_owner()
+        return [
+            _as_json(item)
+            for item in _domain_call(
+                lambda: service.list_reviews(owner_id=owner_id, habit_id=habit_id)
+            )
+        ]
+
+    @server.tool(name="habit_review_get")
+    def get_review(habit_id: str, review_id: str) -> dict[str, Any]:
+        """Get one experiment decision for an owned Habit."""
+        owner_id = _authenticated_owner()
+        return _as_json(
+            _domain_call(
+                lambda: service.get_review(
+                    owner_id=owner_id,
+                    habit_id=habit_id,
+                    review_id=review_id,
+                )
+            )
+        )
+
+    @server.tool(name="habit_review_reflection_purge")
+    def purge_review_reflection(habit_id: str, review_id: str) -> dict[str, Any]:
+        """Purge private review prose while retaining decision history."""
+        owner_id = _authenticated_owner()
+        return _as_json(
+            _domain_call(
+                lambda: service.clear_review_reflection(
+                    owner_id=owner_id,
+                    habit_id=habit_id,
+                    review_id=review_id,
+                )
+            )
+        )
+
+    @server.tool(name="habit_reminder_create")
+    def create_reminder(
+        habit_id: str,
+        local_time: time,
+        timezone: str,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        """Create a portable wall-clock reminder for an owned Habit."""
+        owner_id = _authenticated_owner()
+        return _as_json(
+            _domain_call(
+                lambda: service.create_reminder(
+                    owner_id=owner_id,
+                    habit_id=habit_id,
+                    local_time=local_time,
+                    timezone=timezone,
+                    idempotency_key=idempotency_key,
+                )
+            )
+        )
+
+    @server.tool(name="habit_reminders_list")
+    def list_reminders(habit_id: str) -> list[dict[str, Any]]:
+        """List wall-clock reminders for an owned Habit."""
+        owner_id = _authenticated_owner()
+        return [
+            _as_json(item)
+            for item in _domain_call(
+                lambda: service.list_reminders(owner_id=owner_id, habit_id=habit_id)
+            )
+        ]
+
+    @server.tool(name="habit_reminder_update")
+    def update_reminder(
+        habit_id: str,
+        reminder_id: str,
+        expected_version: int,
+        local_time: time,
+        timezone: str,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        """Replace one owned reminder schedule using optimistic concurrency."""
+        owner_id = _authenticated_owner()
+        return _as_json(
+            _domain_call(
+                lambda: service.update_reminder(
+                    owner_id=owner_id,
+                    habit_id=habit_id,
+                    reminder_id=reminder_id,
+                    expected_version=expected_version,
+                    patch=ReminderPatch(local_time=local_time, timezone=timezone),
+                    idempotency_key=idempotency_key,
+                )
+            )
+        )
+
+    @server.tool(name="habit_reminder_delete")
+    def delete_reminder(
+        habit_id: str,
+        reminder_id: str,
+        expected_version: int,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        """Delete one owned reminder with a durable retry receipt."""
+        owner_id = _authenticated_owner()
+        return _as_json(
+            _domain_call(
+                lambda: service.delete_reminder(
+                    owner_id=owner_id,
+                    habit_id=habit_id,
+                    reminder_id=reminder_id,
+                    expected_version=expected_version,
+                    idempotency_key=idempotency_key,
+                )
+            )
+        )
+
+    @server.tool(name="reminders_due")
+    def reminders_due() -> dict[str, Any]:
+        """Evaluate due reminder occurrences at the trusted service clock."""
+        owner_id = _authenticated_owner()
+        return _as_json(_domain_call(lambda: service.reminders_due(owner_id=owner_id)))
 
     return server
