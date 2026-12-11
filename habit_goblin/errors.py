@@ -34,6 +34,13 @@ class ErrorCode(StrEnum):
     EVENT_IDEMPOTENCY_CONFLICT = "event_idempotency_conflict"
     TIMEZONE_INVALID = "timezone_invalid"
     EVALUATION_CLOCK_INVALID = "evaluation_clock_invalid"
+    REVIEW_ANSWER_INVALID = "review_answer_invalid"
+    REVIEW_TIMESTAMP_INVALID = "review_timestamp_invalid"
+    REVIEW_REVISION_REQUIRED = "review_revision_required"
+    REVIEW_REVISION_NOT_ALLOWED = "review_revision_not_allowed"
+    REVIEW_IDEMPOTENCY_KEY_INVALID = "review_idempotency_key_invalid"
+    REVIEW_IDEMPOTENCY_CONFLICT = "review_idempotency_conflict"
+    REVIEW_NOT_FOUND = "review_not_found"
 
 
 class HabitGoblinError(Exception):

@@ -16,11 +16,14 @@ from habit_goblin.domain import (
     EventDeletionReceipt,
     EventKind,
     EventOperation,
+    ExperimentReview,
     Habit,
     HabitEvent,
     HabitState,
     IdempotencyRequest,
     LifecycleEvent,
+    ReviewDecision,
+    ReviewIdempotencyRequest,
     Transition,
 )
 from habit_goblin.errors import ConflictError, ErrorCode
@@ -108,12 +111,48 @@ class HabitRepository(Protocol):
         """Delete an observation using optimistic concurrency."""
         ...
 
+    def replay_review(
+        self, request: ReviewIdempotencyRequest
+    ) -> ExperimentReview | None:
+        """Replay a matching review or reject changed key reuse."""
+        ...
+
+    def save_review(
+        self,
+        review: ExperimentReview,
+        *,
+        idempotency: ReviewIdempotencyRequest,
+        habit: Habit | None = None,
+        cadence_revision: CadenceRevision | None = None,
+        lifecycle_event: LifecycleEvent | None = None,
+    ) -> ExperimentReview:
+        """Atomically persist a review and its explicit Habit effect."""
+        ...
+
+    def list_reviews(self, habit_id: str) -> list[ExperimentReview]:
+        """Return experiment reviews in authored order."""
+        ...
+
+    def get_review(self, review_id: str) -> ExperimentReview | None:
+        """Load one experiment review by its service-owned identifier."""
+        ...
+
+    def clear_review_reflection(self, review_id: str) -> ExperimentReview | None:
+        """Purge sensitive reflection prose while retaining decision history."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class _IdempotencyReceipt:
     request_hash: str
     event_id: str
     deleted: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _ReviewIdempotencyReceipt:
+    request_hash: str
+    review_id: str
 
 
 class InMemoryHabitRepository:
@@ -125,9 +164,11 @@ class InMemoryHabitRepository:
         self._cadences: dict[str, list[CadenceRevision]] = {}
         self._events: dict[str, list[LifecycleEvent]] = {}
         self._habit_events: dict[str, list[HabitEvent]] = {}
+        self._reviews: dict[str, list[ExperimentReview]] = {}
         self._idempotency_receipts: dict[
             tuple[str, EventOperation, str], _IdempotencyReceipt
         ] = {}
+        self._review_receipts: dict[tuple[str, str], _ReviewIdempotencyReceipt] = {}
 
     def create_habit(self, habit: Habit, revision: CadenceRevision) -> None:
         self._habits[habit.id] = deepcopy(habit)
@@ -282,6 +323,89 @@ class InMemoryHabitRepository:
                     return EventDeletionReceipt(event_id=event_id)
             raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
 
+    def replay_review(
+        self, request: ReviewIdempotencyRequest
+    ) -> ExperimentReview | None:
+        with self._lock:
+            return self._replay_review(request)
+
+    def _replay_review(
+        self, request: ReviewIdempotencyRequest
+    ) -> ExperimentReview | None:
+        receipt = self._review_receipts.get((request.owner_id, request.key))
+        if receipt is None:
+            return None
+        if receipt.request_hash != request.request_hash:
+            raise ConflictError(ErrorCode.REVIEW_IDEMPOTENCY_CONFLICT)
+        for reviews in self._reviews.values():
+            for review in reviews:
+                if review.id == receipt.review_id:
+                    return replace(review, replayed=True)
+        raise ConflictError(ErrorCode.REVIEW_IDEMPOTENCY_CONFLICT)
+
+    def save_review(
+        self,
+        review: ExperimentReview,
+        *,
+        idempotency: ReviewIdempotencyRequest,
+        habit: Habit | None = None,
+        cadence_revision: CadenceRevision | None = None,
+        lifecycle_event: LifecycleEvent | None = None,
+    ) -> ExperimentReview:
+        with self._lock:
+            replayed = self._replay_review(idempotency)
+            if replayed is not None:
+                return replayed
+            if habit is not None:
+                self._assert_current_version(habit)
+            self._reviews.setdefault(review.habit_id, []).append(deepcopy(review))
+            if habit is not None:
+                saved = deepcopy(habit)
+                saved.version += 1
+                self._habits[habit.id] = saved
+                habit.version = saved.version
+            if cadence_revision is not None:
+                self._cadences.setdefault(cadence_revision.habit_id, []).append(
+                    deepcopy(cadence_revision)
+                )
+            if lifecycle_event is not None:
+                self._events.setdefault(lifecycle_event.habit_id, []).append(
+                    deepcopy(lifecycle_event)
+                )
+            receipt_key = (idempotency.owner_id, idempotency.key)
+            self._review_receipts[receipt_key] = _ReviewIdempotencyReceipt(
+                request_hash=idempotency.request_hash,
+                review_id=review.id,
+            )
+            return review
+
+    def list_reviews(self, habit_id: str) -> list[ExperimentReview]:
+        with self._lock:
+            return deepcopy(
+                sorted(
+                    self._reviews.get(habit_id, []),
+                    key=lambda review: (review.reviewed_at, review.id),
+                )
+            )
+
+    def get_review(self, review_id: str) -> ExperimentReview | None:
+        with self._lock:
+            for reviews in self._reviews.values():
+                for review in reviews:
+                    if review.id == review_id:
+                        return deepcopy(review)
+        return None
+
+    def clear_review_reflection(self, review_id: str) -> ExperimentReview | None:
+        with self._lock:
+            for habit_id, reviews in self._reviews.items():
+                for index, review in enumerate(reviews):
+                    if review.id == review_id:
+                        cleared = replace(review, reflection=None)
+                        self._reviews[habit_id][index] = cleared
+                        return deepcopy(cleared)
+        return None
+
     @staticmethod
     def _receipt_key(
         request: IdempotencyRequest,
@@ -368,6 +492,29 @@ CREATE TABLE IF NOT EXISTS event_idempotency_receipts (
     event_id TEXT NOT NULL,
     deleted INTEGER NOT NULL,
     PRIMARY KEY (owner_id, operation, idempotency_key)
+);
+
+CREATE TABLE IF NOT EXISTS experiment_reviews (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    owner_id TEXT NOT NULL,
+    habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    energy_answer TEXT NOT NULL,
+    friction_answer TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    reviewed_at TEXT NOT NULL,
+    reflection TEXT
+);
+
+CREATE INDEX IF NOT EXISTS experiment_reviews_authored_time
+ON experiment_reviews(habit_id, reviewed_at, sequence);
+
+CREATE TABLE IF NOT EXISTS review_idempotency_receipts (
+    owner_id TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    review_id TEXT NOT NULL,
+    PRIMARY KEY (owner_id, idempotency_key)
 );
 """
 
@@ -723,6 +870,143 @@ class SqliteHabitRepository:
                 return replayed
             raise ConflictError(ErrorCode.EVENT_IDEMPOTENCY_CONFLICT) from error
         return EventDeletionReceipt(event_id=event_id)
+
+    def replay_review(
+        self, request: ReviewIdempotencyRequest
+    ) -> ExperimentReview | None:
+        with self._lock:
+            row = self._connection.execute(
+                """
+                SELECT request_hash, review_id
+                FROM review_idempotency_receipts
+                WHERE owner_id = ? AND idempotency_key = ?
+                """,
+                (request.owner_id, request.key),
+            ).fetchone()
+            if row is None:
+                return None
+            if row["request_hash"] != request.request_hash:
+                raise ConflictError(ErrorCode.REVIEW_IDEMPOTENCY_CONFLICT)
+            review = self._get_review(str(row["review_id"]))
+            if review is None:
+                raise ConflictError(ErrorCode.REVIEW_IDEMPOTENCY_CONFLICT)
+            return replace(review, replayed=True)
+
+    def save_review(
+        self,
+        review: ExperimentReview,
+        *,
+        idempotency: ReviewIdempotencyRequest,
+        habit: Habit | None = None,
+        cadence_revision: CadenceRevision | None = None,
+        lifecycle_event: LifecycleEvent | None = None,
+    ) -> ExperimentReview:
+        next_version: int | None = None
+        try:
+            with self._lock, self._connection:
+                self._insert_review_receipt(idempotency, review.id)
+                self._insert_review(review)
+                if habit is not None:
+                    next_version = self._update_habit(habit)
+                if cadence_revision is not None:
+                    self._insert_cadence_revision(cadence_revision)
+                if lifecycle_event is not None:
+                    self._insert_lifecycle_event(lifecycle_event)
+        except sqlite3.IntegrityError:
+            replayed = self.replay_review(idempotency)
+            if replayed is None:
+                raise
+            return replayed
+        if habit is not None and next_version is not None:
+            habit.version = next_version
+        return review
+
+    def _insert_review_receipt(
+        self,
+        request: ReviewIdempotencyRequest,
+        review_id: str,
+    ) -> None:
+        self._connection.execute(
+            """
+            INSERT INTO review_idempotency_receipts (
+                owner_id, idempotency_key, request_hash, review_id
+            ) VALUES (?, ?, ?, ?)
+            """,
+            (request.owner_id, request.key, request.request_hash, review_id),
+        )
+
+    def _insert_review(self, review: ExperimentReview) -> None:
+        self._connection.execute(
+            """
+            INSERT INTO experiment_reviews (
+                id, owner_id, habit_id, energy_answer, friction_answer,
+                decision, reviewed_at, reflection
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                review.id,
+                review.owner_id,
+                review.habit_id,
+                review.energy_answer,
+                review.friction_answer,
+                review.decision.value,
+                review.reviewed_at.isoformat(),
+                review.reflection,
+            ),
+        )
+
+    def list_reviews(self, habit_id: str) -> list[ExperimentReview]:
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT id, owner_id, habit_id, energy_answer, friction_answer,
+                       decision, reviewed_at, reflection
+                FROM experiment_reviews
+                WHERE habit_id = ?
+                ORDER BY reviewed_at, sequence
+                """,
+                (habit_id,),
+            ).fetchall()
+        return [self._review_from_row(row) for row in rows]
+
+    def get_review(self, review_id: str) -> ExperimentReview | None:
+        with self._lock:
+            return self._get_review(review_id)
+
+    def clear_review_reflection(self, review_id: str) -> ExperimentReview | None:
+        with self._lock, self._connection:
+            result = self._connection.execute(
+                "UPDATE experiment_reviews SET reflection = NULL WHERE id = ?",
+                (review_id,),
+            )
+            if result.rowcount != 1:
+                return None
+            return self._get_review(review_id)
+
+    def _get_review(self, review_id: str) -> ExperimentReview | None:
+        row = self._connection.execute(
+            """
+            SELECT id, owner_id, habit_id, energy_answer, friction_answer,
+                   decision, reviewed_at, reflection
+            FROM experiment_reviews
+            WHERE id = ?
+            """,
+            (review_id,),
+        ).fetchone()
+        return self._review_from_row(row) if row is not None else None
+
+    @staticmethod
+    def _review_from_row(row: sqlite3.Row) -> ExperimentReview:
+        return ExperimentReview(
+            id=row["id"],
+            owner_id=row["owner_id"],
+            habit_id=row["habit_id"],
+            energy_answer=row["energy_answer"],
+            friction_answer=row["friction_answer"],
+            decision=ReviewDecision(row["decision"]),
+            reviewed_at=datetime.fromisoformat(row["reviewed_at"]),
+            reflection=row["reflection"],
+        )
 
     def _insert_receipt(
         self,

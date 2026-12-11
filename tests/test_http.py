@@ -15,7 +15,10 @@ NOW = datetime(2026, 12, 9, 20, tzinfo=UTC)
 def _client() -> tuple[TestClient, OwnerTokenCodec]:
     codec = OwnerTokenCodec(secret=b"test-only-owner-token-key", now=lambda: NOW)
     service = HabitService(InMemoryHabitRepository())
-    return TestClient(create_app(service=service, tokens=codec)), codec
+    return (
+        TestClient(create_app(service=service, tokens=codec, clock=lambda: NOW)),
+        codec,
+    )
 
 
 def _authorization(codec: OwnerTokenCodec, owner_id: str) -> dict[str, str]:
@@ -253,3 +256,106 @@ def test_http_today_uses_authenticated_owner_and_strict_query_contract() -> None
     assert invalid_zone.status_code == 422
     assert invalid_zone.json() == {"detail": "timezone_invalid"}
     assert unknown_field.status_code == 422
+
+
+def test_http_review_lifecycle_is_idempotent_owner_scoped_and_purgeable() -> None:
+    """Expose review history without allowing a retry to restore purged prose."""
+    client, codec = _client()
+    headers = _authorization(codec, "owner-a")
+    other_headers = _authorization(codec, "owner-b")
+    habit = client.post("/v1/habits", headers=headers, json=_habit_payload()).json()
+    review_url = f"/v1/habits/{habit['id']}/reviews"
+    review_headers = headers | {"Idempotency-Key": "keep-review"}
+    payload = {
+        "energy_answer": "steady",
+        "friction_answer": "calendar helped",
+        "decision": "keep",
+        "reviewed_at": "2026-12-09T12:00:00-08:00",
+        "reflection": "Private review words",
+    }
+
+    created = client.post(review_url, headers=review_headers, json=payload)
+    review_id = created.json()["id"]
+    fetched = client.get(f"{review_url}/{review_id}", headers=headers)
+    listed = client.get(review_url, headers=headers)
+    forbidden = client.get(review_url, headers=other_headers)
+    cleared = client.delete(
+        f"{review_url}/{review_id}/reflection",
+        headers=headers,
+    )
+    replayed = client.post(review_url, headers=review_headers, json=payload)
+
+    assert created.status_code == 201
+    assert created.json()["owner_id"] == "owner-a"
+    assert created.json()["reviewed_at"] == "2026-12-09T20:00:00Z"
+    assert fetched.json() == created.json()
+    assert listed.json() == [created.json()]
+    assert forbidden.status_code == 403
+    assert forbidden.json() == {"detail": "habit_forbidden"}
+    assert cleared.status_code == 200
+    assert cleared.json()["reflection"] is None
+    assert replayed.status_code == 201
+    assert replayed.json()["id"] == review_id
+    assert replayed.json()["reflection"] is None
+    assert replayed.json()["replayed"] is True
+
+
+def test_http_review_errors_are_stable_and_do_not_echo_reflection() -> None:
+    """Keep sensitive review prose out of transport and domain error responses."""
+    client, codec = _client()
+    headers = _authorization(codec, "owner-a")
+    habit = client.post("/v1/habits", headers=headers, json=_habit_payload()).json()
+    review_url = f"/v1/habits/{habit['id']}/reviews"
+    private_words = "never echo this private review"
+    payload = {
+        "energy_answer": "steady",
+        "friction_answer": "manageable",
+        "decision": "keep",
+        "reviewed_at": "2026-12-09T20:00:00",
+        "reflection": private_words,
+    }
+
+    missing_key = client.post(review_url, headers=headers, json=payload)
+    invalid = client.post(
+        review_url,
+        headers=headers | {"Idempotency-Key": "invalid-review-time"},
+        json=payload,
+    )
+    missing = client.get(f"{review_url}/missing", headers=headers)
+
+    assert missing_key.status_code == 422
+    assert missing_key.json() == {"detail": "review_idempotency_key_required"}
+    assert invalid.status_code == 422
+    assert invalid.json() == {"detail": "review_timestamp_invalid"}
+    assert private_words not in invalid.text
+    assert missing.status_code == 404
+    assert missing.json() == {"detail": "review_not_found"}
+
+
+def test_http_review_uses_trusted_current_date_for_cadence_revision() -> None:
+    """Reject a revision backdated through the caller-authored review timestamp."""
+    client, codec = _client()
+    headers = _authorization(codec, "owner-a")
+    habit = client.post("/v1/habits", headers=headers, json=_habit_payload()).json()
+    response = client.post(
+        f"/v1/habits/{habit['id']}/reviews",
+        headers=headers | {"Idempotency-Key": "backdated-revision"},
+        json={
+            "energy_answer": "steady",
+            "friction_answer": "calendar helped",
+            "decision": "revise",
+            "reviewed_at": "2026-12-01T20:00:00Z",
+            "revision": {
+                "cadence": {
+                    "target": 20,
+                    "target_unit": "minutes",
+                    "frequency_unit": "per_day",
+                    "days_of_week": [],
+                },
+                "cadence_effective_on": "2026-12-05",
+            },
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "cadence_revision_not_future"}
