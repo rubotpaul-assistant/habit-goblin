@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from habit_goblin.errors import ErrorCode, ValidationError
 
 if TYPE_CHECKING:
-    from datetime import date, datetime
+    from datetime import date, datetime, time
 
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -78,6 +78,14 @@ class EventKind(StrEnum):
 
 class EventOperation(StrEnum):
     """Mutation namespaces for owner-scoped idempotency receipts."""
+
+    CREATE = "create"
+    UPDATE = "update"
+    DELETE = "delete"
+
+
+class ReminderOperation(StrEnum):
+    """Mutation namespaces for owner-scoped reminder retries."""
 
     CREATE = "create"
     UPDATE = "update"
@@ -296,6 +304,50 @@ class ReviewIdempotencyRequest:
     owner_id: str
     key: str
     request_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class Reminder:
+    """One local wall-clock reminder owned by Habit Goblin."""
+
+    id: str
+    owner_id: str
+    habit_id: str
+    local_time: time
+    timezone: str
+    version: int = 0
+    replayed: bool = field(default=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self.local_time.tzinfo is not None:
+            raise ValidationError(ErrorCode.REMINDER_LOCAL_TIME_INVALID)
+
+
+@dataclass(frozen=True, slots=True)
+class ReminderPatch:
+    """Mutable reminder schedule fields with omission semantics."""
+
+    local_time: time | UnsetType = UNSET
+    timezone: str | UnsetType = UNSET
+
+
+@dataclass(frozen=True, slots=True)
+class ReminderIdempotencyRequest:
+    """One owner-scoped reminder mutation fingerprint."""
+
+    owner_id: str
+    operation: ReminderOperation
+    key: str
+    request_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class ReminderDeletionReceipt:
+    """Durable proof that an idempotent reminder deletion completed."""
+
+    reminder_id: str
+    deleted: bool = True
+    replayed: bool = False
 
 
 @dataclass(frozen=True, slots=True)

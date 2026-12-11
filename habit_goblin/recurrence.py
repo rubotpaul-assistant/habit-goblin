@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from habit_goblin.domain import (
     WEEKDAYS,
@@ -19,9 +18,11 @@ from habit_goblin.domain import (
     Transition,
 )
 from habit_goblin.errors import ErrorCode, ValidationError
+from habit_goblin.timezones import validated_zone
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from zoneinfo import ZoneInfo
 
     from habit_goblin.repository import HabitRepository
 
@@ -34,8 +35,6 @@ _EXPLANATIONS = {
     DueRule.PAUSED: "Habit was paused at the evaluation cutoff",
     DueRule.ARCHIVED: "Habit was archived at the evaluation cutoff",
 }
-
-_HOST_DEPENDENT_TIMEZONES = frozenset({"localtime", "posixrules"})
 
 
 def _system_clock() -> datetime:
@@ -62,7 +61,7 @@ class RecurrenceService:
         local_date: date | None = None,
     ) -> TodayEvaluation:
         """Evaluate every owned Habit for a derived or explicit local date."""
-        zone = self._validated_zone(timezone)
+        zone = validated_zone(timezone)
         now = self._validated_now()
         evaluated_date = local_date or now.astimezone(zone).date()
         habits = tuple(
@@ -86,19 +85,6 @@ class RecurrenceService:
         if now.utcoffset() is None:
             raise ValidationError(ErrorCode.EVALUATION_CLOCK_INVALID)
         return now.astimezone(UTC)
-
-    @staticmethod
-    def _validated_zone(name: str) -> ZoneInfo:
-        if (
-            name in _HOST_DEPENDENT_TIMEZONES
-            or name.startswith(("posix/", "right/"))
-            or name not in available_timezones()
-        ):
-            raise ValidationError(ErrorCode.TIMEZONE_INVALID)
-        try:
-            return ZoneInfo(name)
-        except (ValueError, ZoneInfoNotFoundError) as error:
-            raise ValidationError(ErrorCode.TIMEZONE_INVALID) from error
 
     def _evaluate_habit(
         self,

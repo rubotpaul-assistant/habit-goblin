@@ -6,7 +6,7 @@ import json
 import sqlite3
 from copy import deepcopy
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from threading import RLock
 from typing import TYPE_CHECKING, Protocol
 
@@ -22,6 +22,10 @@ from habit_goblin.domain import (
     HabitState,
     IdempotencyRequest,
     LifecycleEvent,
+    Reminder,
+    ReminderDeletionReceipt,
+    ReminderIdempotencyRequest,
+    ReminderOperation,
     ReviewDecision,
     ReviewIdempotencyRequest,
     Transition,
@@ -141,6 +145,49 @@ class HabitRepository(Protocol):
         """Purge sensitive reflection prose while retaining decision history."""
         ...
 
+    def replay_reminder_mutation(
+        self, request: ReminderIdempotencyRequest
+    ) -> Reminder | ReminderDeletionReceipt | None:
+        """Replay a matching reminder mutation or reject changed key reuse."""
+        ...
+
+    def create_reminder(
+        self,
+        reminder: Reminder,
+        *,
+        idempotency: ReminderIdempotencyRequest,
+    ) -> Reminder | ReminderDeletionReceipt:
+        """Persist one owner-scoped reminder."""
+        ...
+
+    def list_reminders(self, habit_id: str) -> list[Reminder]:
+        """Return reminders for one Habit in wall-clock order."""
+        ...
+
+    def get_reminder(self, reminder_id: str) -> Reminder | None:
+        """Load one reminder by its service-owned identifier."""
+        ...
+
+    def save_reminder(
+        self,
+        reminder: Reminder,
+        *,
+        expected_version: int,
+        idempotency: ReminderIdempotencyRequest,
+    ) -> Reminder | ReminderDeletionReceipt:
+        """Persist a reminder edit using optimistic concurrency."""
+        ...
+
+    def delete_reminder(
+        self,
+        reminder_id: str,
+        *,
+        expected_version: int,
+        idempotency: ReminderIdempotencyRequest,
+    ) -> ReminderDeletionReceipt:
+        """Delete a reminder using optimistic concurrency."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class _IdempotencyReceipt:
@@ -155,6 +202,13 @@ class _ReviewIdempotencyReceipt:
     review_id: str
 
 
+@dataclass(frozen=True, slots=True)
+class _ReminderIdempotencyReceipt:
+    request_hash: str
+    reminder_id: str
+    deleted: bool
+
+
 class InMemoryHabitRepository:
     """Isolated repository used by domain tests and local adapters."""
 
@@ -165,10 +219,14 @@ class InMemoryHabitRepository:
         self._events: dict[str, list[LifecycleEvent]] = {}
         self._habit_events: dict[str, list[HabitEvent]] = {}
         self._reviews: dict[str, list[ExperimentReview]] = {}
+        self._reminders: dict[str, list[Reminder]] = {}
         self._idempotency_receipts: dict[
             tuple[str, EventOperation, str], _IdempotencyReceipt
         ] = {}
         self._review_receipts: dict[tuple[str, str], _ReviewIdempotencyReceipt] = {}
+        self._reminder_receipts: dict[
+            tuple[str, ReminderOperation, str], _ReminderIdempotencyReceipt
+        ] = {}
 
     def create_habit(self, habit: Habit, revision: CadenceRevision) -> None:
         self._habits[habit.id] = deepcopy(habit)
@@ -406,6 +464,138 @@ class InMemoryHabitRepository:
                         return deepcopy(cleared)
         return None
 
+    def replay_reminder_mutation(
+        self, request: ReminderIdempotencyRequest
+    ) -> Reminder | ReminderDeletionReceipt | None:
+        with self._lock:
+            return self._replay_reminder_mutation(request)
+
+    def _replay_reminder_mutation(
+        self, request: ReminderIdempotencyRequest
+    ) -> Reminder | ReminderDeletionReceipt | None:
+        key = (request.owner_id, request.operation, request.key)
+        receipt = self._reminder_receipts.get(key)
+        if receipt is None:
+            return None
+        if receipt.request_hash != request.request_hash:
+            raise ConflictError(ErrorCode.REMINDER_IDEMPOTENCY_CONFLICT)
+        reminder = self._get_reminder(receipt.reminder_id)
+        if receipt.deleted or reminder is None:
+            return ReminderDeletionReceipt(
+                reminder_id=receipt.reminder_id,
+                replayed=True,
+            )
+        return replace(reminder, replayed=True)
+
+    def create_reminder(
+        self,
+        reminder: Reminder,
+        *,
+        idempotency: ReminderIdempotencyRequest,
+    ) -> Reminder | ReminderDeletionReceipt:
+        with self._lock:
+            replayed = self._replay_reminder_mutation(idempotency)
+            if replayed is not None:
+                return replayed
+            self._reminders.setdefault(reminder.habit_id, []).append(deepcopy(reminder))
+            self._store_reminder_receipt(
+                idempotency,
+                reminder_id=reminder.id,
+                deleted=False,
+            )
+            return reminder
+
+    def list_reminders(self, habit_id: str) -> list[Reminder]:
+        with self._lock:
+            return deepcopy(
+                sorted(
+                    self._reminders.get(habit_id, []),
+                    key=lambda reminder: (
+                        reminder.local_time,
+                        reminder.timezone,
+                        reminder.id,
+                    ),
+                )
+            )
+
+    def get_reminder(self, reminder_id: str) -> Reminder | None:
+        with self._lock:
+            return self._get_reminder(reminder_id)
+
+    def _get_reminder(self, reminder_id: str) -> Reminder | None:
+        for reminders in self._reminders.values():
+            for reminder in reminders:
+                if reminder.id == reminder_id:
+                    return deepcopy(reminder)
+        return None
+
+    def save_reminder(
+        self,
+        reminder: Reminder,
+        *,
+        expected_version: int,
+        idempotency: ReminderIdempotencyRequest,
+    ) -> Reminder | ReminderDeletionReceipt:
+        with self._lock:
+            replayed = self._replay_reminder_mutation(idempotency)
+            if replayed is not None:
+                return replayed
+            reminders = self._reminders.get(reminder.habit_id, [])
+            for index, stored in enumerate(reminders):
+                if stored.id != reminder.id:
+                    continue
+                if stored.version != expected_version:
+                    raise ConflictError(ErrorCode.REMINDER_CONCURRENT_UPDATE)
+                saved = replace(reminder, version=expected_version + 1)
+                reminders[index] = deepcopy(saved)
+                self._store_reminder_receipt(
+                    idempotency,
+                    reminder_id=reminder.id,
+                    deleted=False,
+                )
+                return saved
+            raise ConflictError(ErrorCode.REMINDER_CONCURRENT_UPDATE)
+
+    def delete_reminder(
+        self,
+        reminder_id: str,
+        *,
+        expected_version: int,
+        idempotency: ReminderIdempotencyRequest,
+    ) -> ReminderDeletionReceipt:
+        with self._lock:
+            replayed = self._replay_reminder_mutation(idempotency)
+            if isinstance(replayed, ReminderDeletionReceipt):
+                return replayed
+            for reminders in self._reminders.values():
+                for index, stored in enumerate(reminders):
+                    if stored.id != reminder_id:
+                        continue
+                    if stored.version != expected_version:
+                        raise ConflictError(ErrorCode.REMINDER_CONCURRENT_UPDATE)
+                    del reminders[index]
+                    self._store_reminder_receipt(
+                        idempotency,
+                        reminder_id=reminder_id,
+                        deleted=True,
+                    )
+                    return ReminderDeletionReceipt(reminder_id=reminder_id)
+            raise ConflictError(ErrorCode.REMINDER_CONCURRENT_UPDATE)
+
+    def _store_reminder_receipt(
+        self,
+        request: ReminderIdempotencyRequest,
+        *,
+        reminder_id: str,
+        deleted: bool,
+    ) -> None:
+        key = (request.owner_id, request.operation, request.key)
+        self._reminder_receipts[key] = _ReminderIdempotencyReceipt(
+            request_hash=request.request_hash,
+            reminder_id=reminder_id,
+            deleted=deleted,
+        )
+
     @staticmethod
     def _receipt_key(
         request: IdempotencyRequest,
@@ -515,6 +705,29 @@ CREATE TABLE IF NOT EXISTS review_idempotency_receipts (
     request_hash TEXT NOT NULL,
     review_id TEXT NOT NULL,
     PRIMARY KEY (owner_id, idempotency_key)
+);
+
+CREATE TABLE IF NOT EXISTS reminders (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    owner_id TEXT NOT NULL,
+    habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    local_time TEXT NOT NULL,
+    timezone TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS reminders_wall_clock
+ON reminders(habit_id, local_time, timezone, sequence);
+
+CREATE TABLE IF NOT EXISTS reminder_idempotency_receipts (
+    owner_id TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    reminder_id TEXT NOT NULL,
+    deleted INTEGER NOT NULL,
+    PRIMARY KEY (owner_id, operation, idempotency_key)
 );
 """
 
@@ -1006,6 +1219,199 @@ class SqliteHabitRepository:
             decision=ReviewDecision(row["decision"]),
             reviewed_at=datetime.fromisoformat(row["reviewed_at"]),
             reflection=row["reflection"],
+        )
+
+    def replay_reminder_mutation(
+        self, request: ReminderIdempotencyRequest
+    ) -> Reminder | ReminderDeletionReceipt | None:
+        with self._lock:
+            row = self._connection.execute(
+                """
+                SELECT request_hash, reminder_id, deleted
+                FROM reminder_idempotency_receipts
+                WHERE owner_id = ? AND operation = ? AND idempotency_key = ?
+                """,
+                (request.owner_id, request.operation.value, request.key),
+            ).fetchone()
+            if row is None:
+                return None
+            if row["request_hash"] != request.request_hash:
+                raise ConflictError(ErrorCode.REMINDER_IDEMPOTENCY_CONFLICT)
+            reminder = self._get_reminder(str(row["reminder_id"]))
+            if bool(row["deleted"]) or reminder is None:
+                return ReminderDeletionReceipt(
+                    reminder_id=str(row["reminder_id"]),
+                    replayed=True,
+                )
+            return replace(reminder, replayed=True)
+
+    def create_reminder(
+        self,
+        reminder: Reminder,
+        *,
+        idempotency: ReminderIdempotencyRequest,
+    ) -> Reminder | ReminderDeletionReceipt:
+        try:
+            with self._lock, self._connection:
+                self._insert_reminder_receipt(
+                    idempotency,
+                    reminder_id=reminder.id,
+                    deleted=False,
+                )
+                self._connection.execute(
+                    """
+                    INSERT INTO reminders (
+                        id, owner_id, habit_id, local_time, timezone, version
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        reminder.id,
+                        reminder.owner_id,
+                        reminder.habit_id,
+                        reminder.local_time.isoformat(),
+                        reminder.timezone,
+                        reminder.version,
+                    ),
+                )
+        except sqlite3.IntegrityError as error:
+            return self._replay_reminder_after_integrity_error(idempotency, error)
+        return reminder
+
+    def list_reminders(self, habit_id: str) -> list[Reminder]:
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT id, owner_id, habit_id, local_time, timezone, version
+                FROM reminders
+                WHERE habit_id = ?
+                ORDER BY local_time, timezone, sequence
+                """,
+                (habit_id,),
+            ).fetchall()
+        return [self._reminder_from_row(row) for row in rows]
+
+    def get_reminder(self, reminder_id: str) -> Reminder | None:
+        with self._lock:
+            return self._get_reminder(reminder_id)
+
+    def _get_reminder(self, reminder_id: str) -> Reminder | None:
+        row = self._connection.execute(
+            """
+            SELECT id, owner_id, habit_id, local_time, timezone, version
+            FROM reminders
+            WHERE id = ?
+            """,
+            (reminder_id,),
+        ).fetchone()
+        return self._reminder_from_row(row) if row is not None else None
+
+    def save_reminder(
+        self,
+        reminder: Reminder,
+        *,
+        expected_version: int,
+        idempotency: ReminderIdempotencyRequest,
+    ) -> Reminder | ReminderDeletionReceipt:
+        try:
+            with self._lock, self._connection:
+                self._insert_reminder_receipt(
+                    idempotency,
+                    reminder_id=reminder.id,
+                    deleted=False,
+                )
+                result = self._connection.execute(
+                    """
+                    UPDATE reminders SET
+                        local_time = ?, timezone = ?, version = version + 1
+                    WHERE id = ? AND habit_id = ? AND version = ?
+                    """,
+                    (
+                        reminder.local_time.isoformat(),
+                        reminder.timezone,
+                        reminder.id,
+                        reminder.habit_id,
+                        expected_version,
+                    ),
+                )
+                if result.rowcount != 1:
+                    raise ConflictError(ErrorCode.REMINDER_CONCURRENT_UPDATE)
+        except sqlite3.IntegrityError as error:
+            return self._replay_reminder_after_integrity_error(idempotency, error)
+        return replace(reminder, version=expected_version + 1)
+
+    def delete_reminder(
+        self,
+        reminder_id: str,
+        *,
+        expected_version: int,
+        idempotency: ReminderIdempotencyRequest,
+    ) -> ReminderDeletionReceipt:
+        try:
+            with self._lock, self._connection:
+                self._insert_reminder_receipt(
+                    idempotency,
+                    reminder_id=reminder_id,
+                    deleted=True,
+                )
+                result = self._connection.execute(
+                    "DELETE FROM reminders WHERE id = ? AND version = ?",
+                    (reminder_id, expected_version),
+                )
+                if result.rowcount != 1:
+                    raise ConflictError(ErrorCode.REMINDER_CONCURRENT_UPDATE)
+        except sqlite3.IntegrityError as error:
+            replayed = self._replay_reminder_after_integrity_error(
+                idempotency,
+                error,
+            )
+            if isinstance(replayed, ReminderDeletionReceipt):
+                return replayed
+            raise ConflictError(ErrorCode.REMINDER_IDEMPOTENCY_CONFLICT) from error
+        return ReminderDeletionReceipt(reminder_id=reminder_id)
+
+    def _insert_reminder_receipt(
+        self,
+        request: ReminderIdempotencyRequest,
+        *,
+        reminder_id: str,
+        deleted: bool,
+    ) -> None:
+        self._connection.execute(
+            """
+            INSERT INTO reminder_idempotency_receipts (
+                owner_id, operation, idempotency_key,
+                request_hash, reminder_id, deleted
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                request.owner_id,
+                request.operation.value,
+                request.key,
+                request.request_hash,
+                reminder_id,
+                int(deleted),
+            ),
+        )
+
+    def _replay_reminder_after_integrity_error(
+        self,
+        request: ReminderIdempotencyRequest,
+        error: sqlite3.IntegrityError,
+    ) -> Reminder | ReminderDeletionReceipt:
+        replayed = self.replay_reminder_mutation(request)
+        if replayed is None:
+            raise error
+        return replayed
+
+    @staticmethod
+    def _reminder_from_row(row: sqlite3.Row) -> Reminder:
+        return Reminder(
+            id=row["id"],
+            owner_id=row["owner_id"],
+            habit_id=row["habit_id"],
+            local_time=time.fromisoformat(row["local_time"]),
+            timezone=row["timezone"],
+            version=int(row["version"]),
         )
 
     def _insert_receipt(

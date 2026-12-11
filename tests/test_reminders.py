@@ -1,0 +1,388 @@
+"""Owner-scoped reminder record acceptance tests."""
+
+from dataclasses import replace
+from datetime import date, time
+from pathlib import Path
+
+import pytest
+
+from habit_goblin.domain import (
+    Cadence,
+    Reminder,
+    ReminderIdempotencyRequest,
+    ReminderOperation,
+    ReminderPatch,
+)
+from habit_goblin.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationError,
+)
+from habit_goblin.repository import InMemoryHabitRepository, SqliteHabitRepository
+from habit_goblin.service import HabitService
+
+
+@pytest.fixture
+def service() -> HabitService:
+    """Create an isolated reminder service."""
+    return HabitService(InMemoryHabitRepository())
+
+
+def _habit(service: HabitService, *, owner_id: str = "owner-a") -> str:
+    return service.create_habit(
+        owner_id=owner_id,
+        name="Walk",
+        start_date=date(2026, 12, 1),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    ).id
+
+
+def test_reminder_crud_is_owner_scoped_and_idempotent(service: HabitService) -> None:
+    """Create, revise, list, and delete one reminder without cross-owner access."""
+    habit_id = _habit(service)
+    created = service.create_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        local_time=time(7, 30),
+        timezone="America/Los_Angeles",
+        idempotency_key="create-morning",
+    )
+    replayed = service.create_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        local_time=time(7, 30),
+        timezone="America/Los_Angeles",
+        idempotency_key="create-morning",
+    )
+
+    assert replayed.id == created.id
+    assert replayed.replayed
+    assert service.list_reminders(owner_id="owner-a", habit_id=habit_id) == [created]
+    with pytest.raises(ForbiddenError, match="habit_forbidden"):
+        service.list_reminders(owner_id="owner-b", habit_id=habit_id)
+
+    updated = service.update_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        reminder_id=created.id,
+        expected_version=0,
+        patch=ReminderPatch(local_time=time(8), timezone="America/New_York"),
+        idempotency_key="move-morning",
+    )
+
+    assert updated.local_time == time(8)
+    assert updated.timezone == "America/New_York"
+    assert updated.version == 1
+    deleted = service.delete_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        reminder_id=created.id,
+        expected_version=1,
+        idempotency_key="delete-morning",
+    )
+    replayed_delete = service.delete_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        reminder_id=created.id,
+        expected_version=1,
+        idempotency_key="delete-morning",
+    )
+
+    assert deleted.deleted
+    assert replayed_delete.replayed
+    assert not service.list_reminders(owner_id="owner-a", habit_id=habit_id)
+
+
+def test_reminder_validation_and_conflicts_have_stable_errors(
+    service: HabitService,
+) -> None:
+    """Reject host-dependent zones, zoned wall clocks, and changed retries."""
+    habit_id = _habit(service)
+    with pytest.raises(ValidationError, match="timezone_invalid"):
+        service.create_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            local_time=time(7),
+            timezone="localtime",
+            idempotency_key="bad-zone",
+        )
+    with pytest.raises(ValidationError, match="reminder_local_time_invalid"):
+        service.create_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            local_time=time.fromisoformat("07:00+00:00"),
+            timezone="UTC",
+            idempotency_key="bad-time",
+        )
+
+    created = service.create_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        local_time=time(7),
+        timezone="UTC",
+        idempotency_key="same-key",
+    )
+    with pytest.raises(ConflictError, match="reminder_idempotency_conflict"):
+        service.create_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            local_time=time(8),
+            timezone="UTC",
+            idempotency_key="same-key",
+        )
+    with pytest.raises(ConflictError, match="reminder_concurrent_update"):
+        service.update_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            reminder_id=created.id,
+            expected_version=4,
+            patch=ReminderPatch(local_time=time(9)),
+            idempotency_key="stale-update",
+        )
+    with pytest.raises(NotFoundError, match="reminder_not_found"):
+        service.update_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            reminder_id="missing",
+            expected_version=0,
+            patch=ReminderPatch(local_time=time(9)),
+            idempotency_key="missing-update",
+        )
+
+
+def test_reminders_and_idempotency_survive_sqlite_restart(tmp_path: Path) -> None:
+    """Persist one authoritative reminder and its retry receipt."""
+    database = tmp_path / "habit-goblin.sqlite3"
+    with SqliteHabitRepository(database) as repository:
+        service = HabitService(repository)
+        habit_id = _habit(service)
+        created = service.create_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            local_time=time(7, 15),
+            timezone="America/Los_Angeles",
+            idempotency_key="persist-reminder",
+        )
+
+    with SqliteHabitRepository(database) as repository:
+        restarted = HabitService(repository)
+        reminders = restarted.list_reminders(
+            owner_id="owner-a",
+            habit_id=habit_id,
+        )
+        replayed = restarted.create_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            local_time=time(7, 15),
+            timezone="America/Los_Angeles",
+            idempotency_key="persist-reminder",
+        )
+
+    assert reminders == [created]
+    assert replayed.id == created.id
+    assert replayed.replayed
+
+
+def test_sqlite_reminder_edits_and_deletion_receipts_survive_restart(
+    tmp_path: Path,
+) -> None:
+    """Persist reminder corrections and a durable deletion receipt."""
+    database = tmp_path / "habit-goblin.sqlite3"
+    with SqliteHabitRepository(database) as repository:
+        service = HabitService(repository)
+        habit_id = _habit(service)
+        created = service.create_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            local_time=time(7),
+            timezone="UTC",
+            idempotency_key="create-editable",
+        )
+        updated = service.update_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            reminder_id=created.id,
+            expected_version=0,
+            patch=ReminderPatch(local_time=time(8, 30)),
+            idempotency_key="edit-durable",
+        )
+        replayed_update = service.update_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            reminder_id=created.id,
+            expected_version=0,
+            patch=ReminderPatch(local_time=time(8, 30)),
+            idempotency_key="edit-durable",
+        )
+        deleted = service.delete_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            reminder_id=created.id,
+            expected_version=1,
+            idempotency_key="delete-durable",
+        )
+
+    with SqliteHabitRepository(database) as repository:
+        restarted = HabitService(repository)
+        replayed_delete = restarted.delete_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            reminder_id=created.id,
+            expected_version=1,
+            idempotency_key="delete-durable",
+        )
+        assert not restarted.list_reminders(
+            owner_id="owner-a",
+            habit_id=habit_id,
+        )
+
+    assert updated.local_time == time(8, 30)
+    assert replayed_update == updated
+    assert replayed_update.replayed
+    assert deleted.deleted
+    assert replayed_delete.replayed
+
+
+def test_reminder_mutations_reject_invalid_retry_and_record_boundaries(
+    service: HabitService,
+) -> None:
+    """Keep keys, patches, and reminder identifiers inside stable boundaries."""
+    habit_id = _habit(service)
+    other_habit_id = _habit(service)
+    with pytest.raises(ValidationError, match="reminder_idempotency_key_invalid"):
+        service.create_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            local_time=time(7),
+            timezone="UTC",
+            idempotency_key=" ",
+        )
+    created = service.create_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        local_time=time(7),
+        timezone="UTC",
+        idempotency_key="create-boundary",
+    )
+    with pytest.raises(NotFoundError, match="reminder_not_found"):
+        service.update_reminder(
+            owner_id="owner-a",
+            habit_id=other_habit_id,
+            reminder_id=created.id,
+            expected_version=0,
+            patch=ReminderPatch(timezone="America/Los_Angeles"),
+            idempotency_key="wrong-habit",
+        )
+    with pytest.raises(ValidationError, match="timezone_invalid"):
+        service.update_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            reminder_id=created.id,
+            expected_version=0,
+            patch=ReminderPatch(timezone="right/UTC"),
+            idempotency_key="bad-zone-patch",
+        )
+    with pytest.raises(ValidationError, match="reminder_local_time_invalid"):
+        service.update_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            reminder_id=created.id,
+            expected_version=0,
+            patch=ReminderPatch(local_time=time.fromisoformat("07:00+00:00")),
+            idempotency_key="bad-time-patch",
+        )
+    with pytest.raises(NotFoundError, match="reminder_not_found"):
+        service.delete_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            reminder_id="missing",
+            expected_version=0,
+            idempotency_key="missing-delete",
+        )
+
+    updated = service.update_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        reminder_id=created.id,
+        expected_version=0,
+        patch=ReminderPatch(timezone="America/Los_Angeles"),
+        idempotency_key="update-boundary",
+    )
+    assert updated.timezone == "America/Los_Angeles"
+    with pytest.raises(ConflictError, match="reminder_idempotency_conflict"):
+        service.update_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            reminder_id=created.id,
+            expected_version=0,
+            patch=ReminderPatch(timezone="America/New_York"),
+            idempotency_key="update-boundary",
+        )
+
+
+def test_repositories_reject_stale_and_missing_reminder_writes(
+    tmp_path: Path,
+) -> None:
+    """Keep repository-level optimistic writes atomic across both backends."""
+    repositories: tuple[
+        InMemoryHabitRepository | SqliteHabitRepository,
+        ...,
+    ] = (
+        InMemoryHabitRepository(),
+        SqliteHabitRepository(tmp_path / "repository-boundaries.sqlite3"),
+    )
+    for index, repository in enumerate(repositories):
+        service = HabitService(repository)
+        habit_id = _habit(service)
+        created = service.create_reminder(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            local_time=time(7),
+            timezone="UTC",
+            idempotency_key=f"create-direct-{index}",
+        )
+        stale_request = ReminderIdempotencyRequest(
+            owner_id="owner-a",
+            operation=ReminderOperation.UPDATE,
+            key="stale-direct",
+            request_hash="stale-hash",
+        )
+        with pytest.raises(ConflictError, match="reminder_concurrent_update"):
+            repository.save_reminder(
+                replace(created, local_time=time(8)),
+                expected_version=4,
+                idempotency=stale_request,
+            )
+        missing_request = ReminderIdempotencyRequest(
+            owner_id="owner-a",
+            operation=ReminderOperation.UPDATE,
+            key="missing-direct",
+            request_hash="missing-hash",
+        )
+        with pytest.raises(ConflictError, match="reminder_concurrent_update"):
+            repository.save_reminder(
+                Reminder(
+                    id="missing",
+                    owner_id="owner-a",
+                    habit_id=habit_id,
+                    local_time=time(8),
+                    timezone="UTC",
+                ),
+                expected_version=0,
+                idempotency=missing_request,
+            )
+        delete_request = ReminderIdempotencyRequest(
+            owner_id="owner-a",
+            operation=ReminderOperation.DELETE,
+            key="missing-delete-direct",
+            request_hash="missing-delete-hash",
+        )
+        with pytest.raises(ConflictError, match="reminder_concurrent_update"):
+            repository.delete_reminder(
+                "missing",
+                expected_version=0,
+                idempotency=delete_request,
+            )
+        if isinstance(repository, SqliteHabitRepository):
+            repository.close()

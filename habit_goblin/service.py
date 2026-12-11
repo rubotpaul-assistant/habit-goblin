@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from copy import deepcopy
-from datetime import date, datetime
+from datetime import date, datetime, time
 from math import isfinite
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -24,6 +24,11 @@ from habit_goblin.domain import (
     HabitState,
     IdempotencyRequest,
     LifecycleEvent,
+    Reminder,
+    ReminderDeletionReceipt,
+    ReminderIdempotencyRequest,
+    ReminderOperation,
+    ReminderPatch,
     ReviewDecision,
     ReviewIdempotencyRequest,
     TodayEvaluation,
@@ -39,6 +44,7 @@ from habit_goblin.errors import (
     ValidationError,
 )
 from habit_goblin.recurrence import RecurrenceService
+from habit_goblin.timezones import validated_zone
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -316,6 +322,188 @@ class HabitService:
         if cleared is None:
             raise NotFoundError(ErrorCode.REVIEW_NOT_FOUND)
         return cleared
+
+    def create_reminder(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        local_time: time,
+        timezone: str,
+        idempotency_key: str,
+    ) -> Reminder:
+        """Create one portable local wall-clock reminder for an owned Habit."""
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        validated_zone(timezone)
+        reminder = Reminder(
+            id=str(uuid4()),
+            owner_id=owner_id,
+            habit_id=habit_id,
+            local_time=local_time,
+            timezone=timezone,
+        )
+        request = self._reminder_idempotency_request(
+            owner_id=owner_id,
+            operation=ReminderOperation.CREATE,
+            key=idempotency_key,
+            payload=self._reminder_payload(reminder),
+        )
+        replayed = self._repository.replay_reminder_mutation(request)
+        if replayed is not None:
+            return self._require_replayed_reminder(replayed)
+        saved = self._repository.create_reminder(reminder, idempotency=request)
+        return self._require_replayed_reminder(saved)
+
+    def list_reminders(self, *, owner_id: str, habit_id: str) -> list[Reminder]:
+        """Return local wall-clock reminders for one owned Habit."""
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        return self._repository.list_reminders(habit_id)
+
+    def update_reminder(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        reminder_id: str,
+        expected_version: int,
+        patch: ReminderPatch,
+        idempotency_key: str,
+    ) -> Reminder:
+        """Edit one reminder using optimistic concurrency and durable retries."""
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        request = self._reminder_idempotency_request(
+            owner_id=owner_id,
+            operation=ReminderOperation.UPDATE,
+            key=idempotency_key,
+            payload={
+                "habit_id": habit_id,
+                "reminder_id": reminder_id,
+                "expected_version": expected_version,
+                "local_time": self._canonical_patch_value(patch.local_time),
+                "timezone": self._canonical_patch_value(patch.timezone),
+            },
+        )
+        replayed = self._repository.replay_reminder_mutation(request)
+        if replayed is not None:
+            return self._require_replayed_reminder(replayed)
+        reminder = self._owned_reminder(
+            owner_id=owner_id,
+            habit_id=habit_id,
+            reminder_id=reminder_id,
+        )
+        if reminder.version != expected_version:
+            raise ConflictError(ErrorCode.REMINDER_CONCURRENT_UPDATE)
+        local_time = (
+            reminder.local_time
+            if isinstance(patch.local_time, UnsetType)
+            else patch.local_time
+        )
+        timezone = (
+            reminder.timezone
+            if isinstance(patch.timezone, UnsetType)
+            else patch.timezone
+        )
+        validated_zone(timezone)
+        updated = Reminder(
+            id=reminder.id,
+            owner_id=reminder.owner_id,
+            habit_id=reminder.habit_id,
+            local_time=local_time,
+            timezone=timezone,
+            version=reminder.version,
+        )
+        saved = self._repository.save_reminder(
+            updated,
+            expected_version=expected_version,
+            idempotency=request,
+        )
+        return self._require_replayed_reminder(saved)
+
+    def delete_reminder(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        reminder_id: str,
+        expected_version: int,
+        idempotency_key: str,
+    ) -> ReminderDeletionReceipt:
+        """Delete one reminder while retaining its durable retry receipt."""
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        request = self._reminder_idempotency_request(
+            owner_id=owner_id,
+            operation=ReminderOperation.DELETE,
+            key=idempotency_key,
+            payload={
+                "habit_id": habit_id,
+                "reminder_id": reminder_id,
+                "expected_version": expected_version,
+            },
+        )
+        replayed = self._repository.replay_reminder_mutation(request)
+        if isinstance(replayed, ReminderDeletionReceipt):
+            return replayed
+        self._owned_reminder(
+            owner_id=owner_id,
+            habit_id=habit_id,
+            reminder_id=reminder_id,
+        )
+        return self._repository.delete_reminder(
+            reminder_id,
+            expected_version=expected_version,
+            idempotency=request,
+        )
+
+    @staticmethod
+    def _reminder_payload(reminder: Reminder) -> dict[str, object]:
+        return {
+            "habit_id": reminder.habit_id,
+            "local_time": reminder.local_time.isoformat(),
+            "timezone": reminder.timezone,
+        }
+
+    @staticmethod
+    def _reminder_idempotency_request(
+        *,
+        owner_id: str,
+        operation: ReminderOperation,
+        key: str,
+        payload: dict[str, object],
+    ) -> ReminderIdempotencyRequest:
+        clean_key = key.strip()
+        if not clean_key or len(clean_key) > 200:
+            raise ValidationError(ErrorCode.REMINDER_IDEMPOTENCY_KEY_INVALID)
+        encoded = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+        return ReminderIdempotencyRequest(
+            owner_id=owner_id,
+            operation=operation,
+            key=clean_key,
+            request_hash=hashlib.sha256(encoded).hexdigest(),
+        )
+
+    @staticmethod
+    def _require_replayed_reminder(
+        result: Reminder | ReminderDeletionReceipt,
+    ) -> Reminder:
+        if isinstance(result, ReminderDeletionReceipt):
+            raise NotFoundError(ErrorCode.REMINDER_NOT_FOUND)
+        return result
+
+    def _owned_reminder(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        reminder_id: str,
+    ) -> Reminder:
+        reminder = self._repository.get_reminder(reminder_id)
+        if (
+            reminder is None
+            or reminder.owner_id != owner_id
+            or reminder.habit_id != habit_id
+        ):
+            raise NotFoundError(ErrorCode.REMINDER_NOT_FOUND)
+        return reminder
 
     def _review_effect(
         self,
@@ -637,7 +825,7 @@ class HabitService:
                 "frequency_unit": value.frequency_unit,
                 "days_of_week": value.days_of_week,
             }
-        if isinstance(value, date | datetime):
+        if isinstance(value, date | datetime | time):
             return value.isoformat()
         return value
 

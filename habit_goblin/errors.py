@@ -41,6 +41,11 @@ class ErrorCode(StrEnum):
     REVIEW_IDEMPOTENCY_KEY_INVALID = "review_idempotency_key_invalid"
     REVIEW_IDEMPOTENCY_CONFLICT = "review_idempotency_conflict"
     REVIEW_NOT_FOUND = "review_not_found"
+    REMINDER_LOCAL_TIME_INVALID = "reminder_local_time_invalid"
+    REMINDER_NOT_FOUND = "reminder_not_found"
+    REMINDER_CONCURRENT_UPDATE = "reminder_concurrent_update"
+    REMINDER_IDEMPOTENCY_KEY_INVALID = "reminder_idempotency_key_invalid"
+    REMINDER_IDEMPOTENCY_CONFLICT = "reminder_idempotency_conflict"
 
 
 class HabitGoblinError(Exception):
