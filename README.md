@@ -50,6 +50,19 @@ The ASGI factory is
 `/health`; readiness, including a database query, is available at
 `/health/ready`.
 
+The independently deployable MCP adapter uses the same service-owned database
+and signing key. Its streamable-HTTP endpoint is `/mcp`; authenticated owner
+identity comes exclusively from the bearer token and is never accepted as a
+tool argument.
+
+```bash
+export HABIT_GOBLIN_MCP_ISSUER_URL=https://auth.example
+export HABIT_GOBLIN_MCP_RESOURCE_URL=https://habits.example/mcp
+export HABIT_GOBLIN_MCP_HOST=127.0.0.1
+export HABIT_GOBLIN_MCP_PORT=8001
+python -m habit_goblin.mcp_main
+```
+
 Authenticated callers can evaluate their Habits with
 `GET /v1/habits/today?timezone=America/Los_Angeles`. The caller must provide a
 case-sensitive IANA timezone; the service derives the local date from its UTC
