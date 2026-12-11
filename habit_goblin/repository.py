@@ -18,6 +18,7 @@ from habit_goblin.domain import (
     EventOperation,
     ExperimentReview,
     Habit,
+    HabitCreateIdempotencyRequest,
     HabitEvent,
     HabitState,
     IdempotencyRequest,
@@ -40,8 +41,20 @@ if TYPE_CHECKING:
 class HabitRepository(Protocol):
     """Persistence operations required by the application service."""
 
-    def create_habit(self, habit: Habit, revision: CadenceRevision) -> None:
+    def create_habit(
+        self,
+        habit: Habit,
+        revision: CadenceRevision,
+        *,
+        idempotency: HabitCreateIdempotencyRequest | None = None,
+    ) -> Habit:
         """Atomically persist a Habit and its initial cadence revision."""
+        ...
+
+    def replay_habit_create(
+        self, request: HabitCreateIdempotencyRequest
+    ) -> Habit | None:
+        """Replay matching Habit creation or reject changed key reuse."""
         ...
 
     def get_habit(self, habit_id: str) -> Habit | None:
@@ -197,6 +210,12 @@ class _IdempotencyReceipt:
 
 
 @dataclass(frozen=True, slots=True)
+class _HabitCreateIdempotencyReceipt:
+    request_hash: str
+    habit_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class _ReviewIdempotencyReceipt:
     request_hash: str
     review_id: str
@@ -220,6 +239,9 @@ class InMemoryHabitRepository:
         self._habit_events: dict[str, list[HabitEvent]] = {}
         self._reviews: dict[str, list[ExperimentReview]] = {}
         self._reminders: dict[str, list[Reminder]] = {}
+        self._habit_create_receipts: dict[
+            tuple[str, str], _HabitCreateIdempotencyReceipt
+        ] = {}
         self._idempotency_receipts: dict[
             tuple[str, EventOperation, str], _IdempotencyReceipt
         ] = {}
@@ -228,9 +250,44 @@ class InMemoryHabitRepository:
             tuple[str, ReminderOperation, str], _ReminderIdempotencyReceipt
         ] = {}
 
-    def create_habit(self, habit: Habit, revision: CadenceRevision) -> None:
-        self._habits[habit.id] = deepcopy(habit)
-        self._cadences.setdefault(revision.habit_id, []).append(deepcopy(revision))
+    def create_habit(
+        self,
+        habit: Habit,
+        revision: CadenceRevision,
+        *,
+        idempotency: HabitCreateIdempotencyRequest | None = None,
+    ) -> Habit:
+        with self._lock:
+            if idempotency is not None:
+                replayed = self._replay_habit_create(idempotency)
+                if replayed is not None:
+                    return replayed
+            self._habits[habit.id] = deepcopy(habit)
+            self._cadences.setdefault(revision.habit_id, []).append(deepcopy(revision))
+            if idempotency is not None:
+                receipt_key = (idempotency.owner_id, idempotency.key)
+                receipt = _HabitCreateIdempotencyReceipt(
+                    request_hash=idempotency.request_hash,
+                    habit_id=habit.id,
+                )
+                self._habit_create_receipts[receipt_key] = receipt
+            return deepcopy(habit)
+
+    def replay_habit_create(
+        self, request: HabitCreateIdempotencyRequest
+    ) -> Habit | None:
+        with self._lock:
+            return self._replay_habit_create(request)
+
+    def _replay_habit_create(
+        self, request: HabitCreateIdempotencyRequest
+    ) -> Habit | None:
+        receipt = self._habit_create_receipts.get((request.owner_id, request.key))
+        if receipt is None:
+            return None
+        if receipt.request_hash != request.request_hash:
+            raise ConflictError(ErrorCode.HABIT_IDEMPOTENCY_CONFLICT)
+        return deepcopy(self._habits[receipt.habit_id])
 
     def get_habit(self, habit_id: str) -> Habit | None:
         habit = self._habits.get(habit_id)
@@ -649,6 +706,14 @@ CREATE TABLE IF NOT EXISTS cadence_revisions (
     PRIMARY KEY (habit_id, effective_on)
 );
 
+CREATE TABLE IF NOT EXISTS habit_create_idempotency_receipts (
+    owner_id TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    PRIMARY KEY (owner_id, idempotency_key)
+);
+
 CREATE TABLE IF NOT EXISTS lifecycle_events (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE,
@@ -797,10 +862,70 @@ class SqliteHabitRepository:
     ) -> None:
         self.close()
 
-    def create_habit(self, habit: Habit, revision: CadenceRevision) -> None:
-        with self._lock, self._connection:
-            self._insert_habit(habit)
-            self._insert_cadence_revision(revision)
+    def create_habit(
+        self,
+        habit: Habit,
+        revision: CadenceRevision,
+        *,
+        idempotency: HabitCreateIdempotencyRequest | None = None,
+    ) -> Habit:
+        try:
+            with self._lock, self._connection:
+                if idempotency is not None:
+                    replayed = self._replay_habit_create(idempotency)
+                    if replayed is not None:
+                        return replayed
+                self._insert_habit(habit)
+                self._insert_cadence_revision(revision)
+                if idempotency is not None:
+                    self._insert_habit_create_receipt(idempotency, habit.id)
+        except sqlite3.IntegrityError:
+            if idempotency is None:
+                raise
+            replayed = self.replay_habit_create(idempotency)
+            if replayed is None:
+                raise
+            return replayed
+        else:
+            return habit
+
+    def replay_habit_create(
+        self, request: HabitCreateIdempotencyRequest
+    ) -> Habit | None:
+        with self._lock:
+            return self._replay_habit_create(request)
+
+    def _replay_habit_create(
+        self, request: HabitCreateIdempotencyRequest
+    ) -> Habit | None:
+        row = self._connection.execute(
+            """
+            SELECT request_hash, habit_id
+            FROM habit_create_idempotency_receipts
+            WHERE owner_id = ? AND idempotency_key = ?
+            """,
+            (request.owner_id, request.key),
+        ).fetchone()
+        if row is None:
+            return None
+        if row["request_hash"] != request.request_hash:
+            raise ConflictError(ErrorCode.HABIT_IDEMPOTENCY_CONFLICT)
+        habit_row = self._connection.execute(
+            "SELECT * FROM habits WHERE id = ?", (row["habit_id"],)
+        ).fetchone()
+        return self._habit_from_row(habit_row) if habit_row is not None else None
+
+    def _insert_habit_create_receipt(
+        self, request: HabitCreateIdempotencyRequest, habit_id: str
+    ) -> None:
+        self._connection.execute(
+            """
+            INSERT INTO habit_create_idempotency_receipts (
+                owner_id, idempotency_key, request_hash, habit_id
+            ) VALUES (?, ?, ?, ?)
+            """,
+            (request.owner_id, request.key, request.request_hash, habit_id),
+        )
 
     def _insert_habit(self, habit: Habit) -> None:
         self._connection.execute(

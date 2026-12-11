@@ -75,6 +75,29 @@ def test_create_get_and_transition_use_token_owner() -> None:
     assert paused.json()["habit"]["state"] == "paused"
 
 
+def test_http_create_retries_and_list_are_owner_scoped() -> None:
+    client, codec = _client()
+    owner_headers = _authorization(codec, "owner-a") | {
+        "Idempotency-Key": "offline-create-1",
+    }
+    first = client.post("/v1/habits", headers=owner_headers, json=_habit_payload())
+    replayed = client.post("/v1/habits", headers=owner_headers, json=_habit_payload())
+    listed = client.get("/v1/habits", headers=_authorization(codec, "owner-a"))
+    other = client.get("/v1/habits", headers=_authorization(codec, "owner-b"))
+
+    assert first.status_code == 201
+    assert replayed.status_code == 201
+    assert replayed.json()["id"] == first.json()["id"]
+    assert listed.json() == [first.json()]
+    assert other.json() == []
+
+    changed = _habit_payload()
+    changed["name"] = "Changed payload"
+    conflict = client.post("/v1/habits", headers=owner_headers, json=changed)
+    assert conflict.status_code == 409
+    assert conflict.json() == {"detail": "habit_idempotency_conflict"}
+
+
 def test_http_rejects_cross_owner_access() -> None:
     client, codec = _client()
     created = client.post(

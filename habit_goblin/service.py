@@ -19,6 +19,7 @@ from habit_goblin.domain import (
     EventPatch,
     ExperimentReview,
     Habit,
+    HabitCreateIdempotencyRequest,
     HabitEvent,
     HabitPatch,
     HabitState,
@@ -96,6 +97,7 @@ class HabitService:
         cadence: Cadence,
         intention: str | None = None,
         smallest_completion_unit: float = 1.0,
+        idempotency_key: str | None = None,
     ) -> Habit:
         """Create a service-owned Habit and its initial cadence revision."""
         clean_owner = owner_id.strip()
@@ -112,15 +114,60 @@ class HabitService:
             cadence=cadence,
             smallest_completion_unit=smallest_completion_unit,
         )
-        self._repository.create_habit(
+        idempotency = (
+            self._habit_create_idempotency_request(
+                owner_id=clean_owner,
+                key=idempotency_key,
+                name=clean_name,
+                intention=intention,
+                start_date=start_date,
+                smallest_completion_unit=smallest_completion_unit,
+                cadence=cadence,
+            )
+            if idempotency_key is not None
+            else None
+        )
+        return self._repository.create_habit(
             habit,
             CadenceRevision(
                 habit_id=habit.id,
                 effective_on=start_date,
                 cadence=cadence,
             ),
+            idempotency=idempotency,
         )
-        return habit
+
+    def list_habits(self, *, owner_id: str) -> list[Habit]:
+        """List every Habit belonging to one authenticated owner."""
+        return self._repository.list_habits(owner_id)
+
+    @staticmethod
+    def _habit_create_idempotency_request(
+        *,
+        owner_id: str,
+        key: str,
+        name: str,
+        intention: str | None,
+        start_date: date,
+        smallest_completion_unit: float,
+        cadence: Cadence,
+    ) -> HabitCreateIdempotencyRequest:
+        clean_key = key.strip()
+        if not clean_key or len(clean_key) > 200:
+            raise ValidationError(ErrorCode.HABIT_IDEMPOTENCY_KEY_INVALID)
+        payload = {
+            "name": name,
+            "intention": intention,
+            "start_date": start_date.isoformat(),
+            "smallest_completion_unit": smallest_completion_unit,
+            "cadence": HabitService._canonical_patch_value(cadence),
+        }
+        encoded = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+        return HabitCreateIdempotencyRequest(
+            owner_id=owner_id,
+            key=clean_key,
+            request_hash=hashlib.sha256(encoded).hexdigest(),
+        )
 
     def get_habit(self, *, owner_id: str, habit_id: str) -> Habit:
         """Load one Habit and enforce owner isolation."""

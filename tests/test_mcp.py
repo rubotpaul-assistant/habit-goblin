@@ -87,6 +87,7 @@ def test_mcp_tools_never_accept_a_caller_selected_owner() -> None:
 
     assert {tool.name for tool in tools} == {
         "habit_create",
+        "habit_list",
         "habit_get",
         "habit_transition",
         "habits_today",
@@ -121,11 +122,29 @@ def test_mcp_lifecycle_and_today_are_owner_scoped() -> None:
             "target": 15,
             "target_unit": "minutes",
             "frequency_unit": "per_day",
+            "idempotency_key": "mcp-create-1",
         },
         owner_id="owner-a",
     )
     assert created.structured_content is not None
     habit_id = str(created.structured_content["id"])
+    replayed = _call(
+        server,
+        "habit_create",
+        {
+            "name": "Morning walk",
+            "start_date": "2026-12-11",
+            "target": 15,
+            "target_unit": "minutes",
+            "frequency_unit": "per_day",
+            "idempotency_key": "mcp-create-1",
+        },
+        owner_id="owner-a",
+    )
+    listed = _call(server, "habit_list", {}, owner_id="owner-a")
+    assert replayed.structured_content is not None
+    assert replayed.structured_content["id"] == habit_id
+    assert listed.structured_content == {"result": [created.structured_content]}
 
     paused = _call(
         server,

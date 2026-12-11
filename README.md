@@ -72,6 +72,13 @@ the effective cadence, a stable due-rule code and explanation, and only the
 explicit observations whose effective instants fall on that local date. The
 service never fabricates a miss for an absent observation.
 
+`GET /v1/habits` lists every Habit owned by the authenticated caller. Habit
+creation accepts an optional `Idempotency-Key` header (up to 200 characters);
+retries with the same owner, key, and payload return the original Habit, while
+changed payload reuse returns `habit_idempotency_conflict`. The `habit_list`
+and `habit_create` MCP tools expose the same contract without accepting an
+owner identifier from tool input.
+
 ## Development
 
 ### Running Quality Checks

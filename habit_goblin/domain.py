@@ -269,6 +269,15 @@ class IdempotencyRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class HabitCreateIdempotencyRequest:
+    """One owner-scoped Habit creation retry fingerprint."""
+
+    owner_id: str
+    key: str
+    request_hash: str
+
+
+@dataclass(frozen=True, slots=True)
 class EventDeletionReceipt:
     """Durable proof that an idempotent delete completed."""
 
