@@ -43,6 +43,18 @@ def test_http_requires_authenticated_owner() -> None:
     assert response.json() == {"detail": "owner_token_required"}
 
 
+def test_readiness_reports_unavailable_storage() -> None:
+    """Return a non-success status when the owned persistence layer is unavailable."""
+    codec = OwnerTokenCodec(secret=b"test-only-owner-token-key", now=lambda: NOW)
+    service = HabitService(InMemoryHabitRepository())
+    client = TestClient(create_app(service=service, tokens=codec, readiness=bool))
+
+    payload = (response := client.get("/health/ready")).json()
+
+    assert response.status_code == 503
+    assert payload == {"status": "not_ready"}
+
+
 def test_create_get_and_transition_use_token_owner() -> None:
     client, codec = _client()
     headers = _authorization(codec, "adepthood:user:42")

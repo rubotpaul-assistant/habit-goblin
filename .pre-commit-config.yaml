@@ -57,6 +57,7 @@ repos:
     - pytest>=7.4.0
     - fastapi>=0.166.0,<0.167.0
     - pydantic>=2.9.0
+    - uvicorn>=0.40.0,<0.41.0
 - repo: https://github.com/PyCQA/bandit
   rev: 1.7.7
   hooks:

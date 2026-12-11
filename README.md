@@ -31,16 +31,22 @@ pre-commit install
 
 ## Usage
 
-Run the Hello World application:
+Habit Goblin requires a service-owned SQLite path and token signing key. The
+issuer and audience default to `habit-goblin` and may be overridden for a
+trusted adapter deployment.
 
 ```bash
+export HABIT_GOBLIN_DATABASE=/var/lib/habit-goblin/habits.sqlite3
+export HABIT_GOBLIN_TOKEN_SECRET="$(openssl rand -hex 32)"
+export HABIT_GOBLIN_TOKEN_ISSUER=adepthood
+export HABIT_GOBLIN_TOKEN_AUDIENCE=habit-goblin
 python -m habit_goblin.main
 ```
 
-Expected output:
-```
-Hello from habit-goblin!
-```
+The ASGI factory is
+`habit_goblin.main:create_app_from_environment`. Liveness is available at
+`/health`; readiness, including a database query, is available at
+`/health/ready`.
 
 ## Development
 

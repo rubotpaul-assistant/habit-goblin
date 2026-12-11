@@ -1,5 +1,6 @@
 """Authenticated FastAPI adapter over the shared Habit application service."""
 
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, date, datetime
 from http import HTTPStatus
@@ -91,7 +92,12 @@ def _as_json(value: Any) -> dict[str, Any]:
     return asdict(value)
 
 
-def create_app(*, service: HabitService, tokens: OwnerTokenCodec) -> FastAPI:
+def create_app(
+    *,
+    service: HabitService,
+    tokens: OwnerTokenCodec,
+    readiness: Callable[[], bool] = lambda: True,
+) -> FastAPI:
     """Build the HTTP adapter with injected domain service and token verifier."""
     app = FastAPI(title="Orange Habit Goblin", version="0.1.0")
 
@@ -126,6 +132,14 @@ def create_app(*, service: HabitService, tokens: OwnerTokenCodec) -> FastAPI:
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/health/ready")
+    def ready() -> JSONResponse:
+        is_ready = readiness()
+        return JSONResponse(
+            status_code=HTTPStatus.OK if is_ready else HTTPStatus.SERVICE_UNAVAILABLE,
+            content={"status": "ready" if is_ready else "not_ready"},
+        )
 
     @app.post("/v1/habits", status_code=HTTPStatus.CREATED)
     def create_habit(

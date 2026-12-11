@@ -180,9 +180,17 @@ class SqliteHabitRepository:
     """Durable SQLite repository owned exclusively by Habit Goblin."""
 
     def __init__(self, database: str | Path) -> None:
-        self._connection = sqlite3.connect(database)
+        self._connection = sqlite3.connect(database, check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
         self._connection.executescript(_SCHEMA)
+
+    def is_ready(self) -> bool:
+        """Return whether the service-owned database accepts a simple query."""
+        try:
+            row = self._connection.execute("SELECT 1").fetchone()
+        except sqlite3.Error:
+            return False
+        return row is not None and row[0] == 1
 
     def close(self) -> None:
         """Close the underlying database connection."""
