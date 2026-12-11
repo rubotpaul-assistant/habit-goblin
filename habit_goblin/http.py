@@ -168,6 +168,7 @@ def create_app(
     service: HabitService,
     tokens: OwnerTokenCodec,
     readiness: Callable[[], bool] = lambda: True,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> FastAPI:
     """Build the HTTP adapter with injected domain service and token verifier."""
     app = FastAPI(title="Orange Habit Goblin", version="0.1.0")
@@ -341,7 +342,7 @@ def create_app(
                 payload.revision.to_domain() if payload.revision is not None else None
             ),
             reviewed_at=payload.reviewed_at,
-            today=payload.reviewed_at.date(),
+            today=clock().astimezone(UTC).date(),
             idempotency_key=idempotency_key,
         )
         return _as_json(review)

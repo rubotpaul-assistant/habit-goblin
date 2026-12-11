@@ -15,7 +15,10 @@ NOW = datetime(2026, 12, 9, 20, tzinfo=UTC)
 def _client() -> tuple[TestClient, OwnerTokenCodec]:
     codec = OwnerTokenCodec(secret=b"test-only-owner-token-key", now=lambda: NOW)
     service = HabitService(InMemoryHabitRepository())
-    return TestClient(create_app(service=service, tokens=codec)), codec
+    return (
+        TestClient(create_app(service=service, tokens=codec, clock=lambda: NOW)),
+        codec,
+    )
 
 
 def _authorization(codec: OwnerTokenCodec, owner_id: str) -> dict[str, str]:
@@ -327,3 +330,32 @@ def test_http_review_errors_are_stable_and_do_not_echo_reflection() -> None:
     assert private_words not in invalid.text
     assert missing.status_code == 404
     assert missing.json() == {"detail": "review_not_found"}
+
+
+def test_http_review_uses_trusted_current_date_for_cadence_revision() -> None:
+    """Reject a revision backdated through the caller-authored review timestamp."""
+    client, codec = _client()
+    headers = _authorization(codec, "owner-a")
+    habit = client.post("/v1/habits", headers=headers, json=_habit_payload()).json()
+    response = client.post(
+        f"/v1/habits/{habit['id']}/reviews",
+        headers=headers | {"Idempotency-Key": "backdated-revision"},
+        json={
+            "energy_answer": "steady",
+            "friction_answer": "calendar helped",
+            "decision": "revise",
+            "reviewed_at": "2026-12-01T20:00:00Z",
+            "revision": {
+                "cadence": {
+                    "target": 20,
+                    "target_unit": "minutes",
+                    "frequency_unit": "per_day",
+                    "days_of_week": [],
+                },
+                "cadence_effective_on": "2026-12-05",
+            },
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "cadence_revision_not_future"}

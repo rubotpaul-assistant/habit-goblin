@@ -3,7 +3,8 @@
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from threading import Barrier, Thread
+from threading import Barrier, Event, Thread
+from unittest.mock import patch
 
 import pytest
 
@@ -373,13 +374,8 @@ def test_concurrent_sqlite_review_retries_apply_one_authoritative_effect(
 
             return synchronized_replay
 
-        for repository in (first_repository, second_repository):
-            repository.replay_review = synchronize(  # type: ignore[assignment]
-                repository.replay_review
-            )
-
-        reviews = []
-        errors = []
+        reviews: list[ExperimentReview] = []
+        errors: list[Exception] = []
 
         def review(service: HabitService) -> None:
             try:
@@ -398,13 +394,25 @@ def test_concurrent_sqlite_review_retries_apply_one_authoritative_effect(
             except Exception as error:  # pragma: no cover - asserted below
                 errors.append(error)
 
-        threads = [
-            Thread(target=review, args=(service,)) for service in (first, second)
-        ]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
+        with (
+            patch.object(
+                first_repository,
+                "replay_review",
+                synchronize(first_repository.replay_review),
+            ),
+            patch.object(
+                second_repository,
+                "replay_review",
+                synchronize(second_repository.replay_review),
+            ),
+        ):
+            threads = [
+                Thread(target=review, args=(service,)) for service in (first, second)
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
 
         assert not errors
         assert len(reviews) == 2
@@ -415,6 +423,85 @@ def test_concurrent_sqlite_review_retries_apply_one_authoritative_effect(
         assert first.get_habit(owner_id="owner-a", habit_id=habit_id).state is (
             HabitState.PAUSED
         )
+
+
+def test_raced_identical_revision_replays_after_effect_conflict(tmp_path: Path) -> None:
+    """Replay when the winning request commits before effect calculation."""
+    database = tmp_path / "raced-review-revision.sqlite3"
+    reviewed_at = datetime(2026, 12, 11, 6, tzinfo=UTC)
+    today = reviewed_at.date()
+    revision = HabitPatch(
+        cadence=Cadence.daily(target=20, target_unit="minutes"),
+        cadence_effective_on=today + timedelta(days=1),
+    )
+    with (
+        SqliteHabitRepository(database) as first_repository,
+        SqliteHabitRepository(database) as second_repository,
+    ):
+        first = HabitService(first_repository)
+        second = HabitService(second_repository)
+        habit_id = _habit(first)
+        second_replayed = Event()
+        first_committed = Event()
+        original_replay = second_repository.replay_review
+
+        def delayed_replay(
+            request: ReviewIdempotencyRequest,
+        ) -> ExperimentReview | None:
+            replayed = original_replay(request)
+            if replayed is None:
+                second_replayed.set()
+                assert first_committed.wait(timeout=5)
+            return replayed
+
+        results: list[ExperimentReview] = []
+        errors: list[Exception] = []
+
+        def run_second() -> None:
+            try:
+                results.append(
+                    second.review_experiment(
+                        owner_id="owner-a",
+                        habit_id=habit_id,
+                        energy_answer="steady",
+                        friction_answer="calendar helped",
+                        decision=ReviewDecision.REVISE,
+                        revision=revision,
+                        reviewed_at=reviewed_at,
+                        today=today,
+                        idempotency_key="raced-revision",
+                    )
+                )
+            except Exception as error:  # pragma: no cover - asserted below
+                errors.append(error)
+
+        with patch.object(second_repository, "replay_review", delayed_replay):
+            thread = Thread(target=run_second)
+            thread.start()
+            assert second_replayed.wait(timeout=5)
+            results.append(
+                first.review_experiment(
+                    owner_id="owner-a",
+                    habit_id=habit_id,
+                    energy_answer="steady",
+                    friction_answer="calendar helped",
+                    decision=ReviewDecision.REVISE,
+                    revision=revision,
+                    reviewed_at=reviewed_at,
+                    today=today,
+                    idempotency_key="raced-revision",
+                )
+            )
+            first_committed.set()
+            thread.join(timeout=5)
+
+        assert not thread.is_alive()
+        assert not errors
+        assert len(results) == 2
+        assert len({review.id for review in results}) == 1
+        assert sorted(review.replayed for review in results) == [False, True]
+        assert len(first.list_reviews(owner_id="owner-a", habit_id=habit_id)) == 1
+        assert len(first.cadence_history(owner_id="owner-a", habit_id=habit_id)) == 2
 
 
 def test_sqlite_revision_and_future_cadence_commit_with_review(tmp_path: Path) -> None:

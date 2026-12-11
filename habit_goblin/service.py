@@ -259,13 +259,19 @@ class HabitService:
         if replayed is not None:
             return replayed
         habit = self.get_habit(owner_id=owner_id, habit_id=habit_id)
-        saved_habit, cadence_revision, lifecycle_event = self._review_effect(
-            habit=habit,
-            decision=decision,
-            revision=revision,
-            reviewed_at=review.reviewed_at,
-            today=today,
-        )
+        try:
+            saved_habit, cadence_revision, lifecycle_event = self._review_effect(
+                habit=habit,
+                decision=decision,
+                revision=revision,
+                reviewed_at=review.reviewed_at,
+                today=today,
+            )
+        except ConflictError:
+            replayed = self._repository.replay_review(request)
+            if replayed is not None:
+                return replayed
+            raise
         return self._repository.save_review(
             review,
             idempotency=request,
