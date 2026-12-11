@@ -1,6 +1,7 @@
 """Authenticated MCP adapter over the shared Habit application service."""
 
 from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from dataclasses import asdict
 from datetime import UTC, date, datetime, time
 from typing import Any, TypeVar
@@ -80,6 +81,9 @@ def create_mcp_server(
     issuer_url: AnyHttpUrl = _DEFAULT_ISSUER_URL,
     resource_server_url: AnyHttpUrl = _DEFAULT_RESOURCE_URL,
     clock: Callable[[], datetime] = _utc_now,
+    lifespan: (
+        Callable[[MCPServer[None]], AbstractAsyncContextManager[None]] | None
+    ) = None,
 ) -> MCPServer[None]:
     """Build an authenticated MCP server without caller-controlled identity."""
     server: MCPServer[None] = MCPServer(
@@ -88,6 +92,7 @@ def create_mcp_server(
         description="Owner-scoped habit lifecycle and scheduling tools.",
         version="0.1.0",
         token_verifier=OwnerTokenVerifier(tokens),
+        lifespan=lifespan,
         auth=AuthSettings(
             issuer_url=issuer_url,
             resource_server_url=resource_server_url,
