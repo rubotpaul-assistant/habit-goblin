@@ -359,3 +359,86 @@ def test_http_review_uses_trusted_current_date_for_cadence_revision() -> None:
 
     assert response.status_code == 422
     assert response.json() == {"detail": "cadence_revision_not_future"}
+
+
+def test_http_reminder_lifecycle_is_idempotent_owner_scoped_and_due() -> None:
+    """Expose durable reminder CRUD and owner-scoped dispatch evaluation."""
+    now = datetime(2026, 12, 11, 15, 30, tzinfo=UTC)
+    codec = OwnerTokenCodec(secret=b"test-only-owner-token-key", now=lambda: NOW)
+    service = HabitService(InMemoryHabitRepository(), clock=lambda: now)
+    client = TestClient(create_app(service=service, tokens=codec))
+    headers = _authorization(codec, "owner-a")
+    other_headers = _authorization(codec, "owner-b")
+    habit = client.post("/v1/habits", headers=headers, json=_habit_payload()).json()
+    reminder_url = f"/v1/habits/{habit['id']}/reminders"
+    create_headers = headers | {"Idempotency-Key": "morning-reminder"}
+    payload = {"local_time": "07:30:00", "timezone": "America/Los_Angeles"}
+
+    created = client.post(reminder_url, headers=create_headers, json=payload)
+    replayed = client.post(reminder_url, headers=create_headers, json=payload)
+    reminder_id = created.json()["id"]
+    listed = client.get(reminder_url, headers=headers)
+    forbidden = client.get(reminder_url, headers=other_headers)
+    due = client.get("/v1/reminders/due", headers=headers)
+    updated = client.patch(
+        f"{reminder_url}/{reminder_id}",
+        headers=headers | {"Idempotency-Key": "move-reminder"},
+        json={"expected_version": 0, "local_time": "08:00:00"},
+    )
+    deleted = client.request(
+        "DELETE",
+        f"{reminder_url}/{reminder_id}",
+        headers=headers | {"Idempotency-Key": "delete-reminder"},
+        json={"expected_version": 1},
+    )
+    delete_replay = client.request(
+        "DELETE",
+        f"{reminder_url}/{reminder_id}",
+        headers=headers | {"Idempotency-Key": "delete-reminder"},
+        json={"expected_version": 1},
+    )
+
+    assert created.status_code == 201
+    assert created.json()["local_time"] == "07:30:00"
+    assert replayed.status_code == 201
+    assert replayed.json()["id"] == reminder_id
+    assert replayed.json()["replayed"] is True
+    assert listed.json() == [created.json()]
+    assert forbidden.status_code == 403
+    assert forbidden.json() == {"detail": "habit_forbidden"}
+    assert due.json()["evaluated_at"] == "2026-12-11T15:30:00Z"
+    assert due.json()["dispatches"][0]["reminder"]["id"] == reminder_id
+    assert due.json()["dispatches"][0]["scheduled_for"] == ("2026-12-11T15:30:00Z")
+    assert updated.json()["local_time"] == "08:00:00"
+    assert updated.json()["timezone"] == "America/Los_Angeles"
+    assert deleted.json() == {
+        "reminder_id": reminder_id,
+        "deleted": True,
+        "replayed": False,
+    }
+    assert delete_replay.json() == {
+        "reminder_id": reminder_id,
+        "deleted": True,
+        "replayed": True,
+    }
+
+
+def test_http_reminder_errors_are_stable() -> None:
+    """Reject missing retry keys and host-dependent schedule input."""
+    client, codec = _client()
+    headers = _authorization(codec, "owner-a")
+    habit = client.post("/v1/habits", headers=headers, json=_habit_payload()).json()
+    reminder_url = f"/v1/habits/{habit['id']}/reminders"
+    payload = {"local_time": "07:30:00", "timezone": "America/Los_Angeles"}
+
+    missing_key = client.post(reminder_url, headers=headers, json=payload)
+    invalid_zone = client.post(
+        reminder_url,
+        headers=headers | {"Idempotency-Key": "invalid-zone"},
+        json={"local_time": "07:30:00", "timezone": "localtime"},
+    )
+
+    assert missing_key.status_code == 422
+    assert missing_key.json() == {"detail": "reminder_idempotency_key_required"}
+    assert invalid_zone.status_code == 422
+    assert invalid_zone.json() == {"detail": "timezone_invalid"}

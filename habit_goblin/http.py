@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import asdict
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from http import HTTPStatus
 from typing import Annotated, Any
 
@@ -16,6 +16,7 @@ from habit_goblin.domain import (
     EventKind,
     EventPatch,
     HabitPatch,
+    ReminderPatch,
     ReviewDecision,
     Transition,
 )
@@ -139,6 +140,44 @@ class ReviewCreateInput(BaseModel):
     revision: HabitPatchInput | None = None
 
 
+class ReminderCreateInput(BaseModel):
+    """Portable local wall-clock schedule for one owned Habit."""
+
+    model_config = ConfigDict(extra="forbid")
+    local_time: time
+    timezone: str = Field(min_length=1, max_length=100)
+
+
+class ReminderPatchInput(BaseModel):
+    """Editable reminder schedule guarded by an optimistic version."""
+
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(ge=0)
+    local_time: time | None = None
+    timezone: str | None = Field(default=None, min_length=1, max_length=100)
+
+    @field_validator("local_time", "timezone", mode="before")
+    @classmethod
+    def reject_explicit_null(cls, value: object) -> object:
+        """Keep schedule fields non-null when explicitly patched."""
+        if value is None:
+            msg = "field may be omitted but may not be null"
+            raise ValueError(msg)
+        return value
+
+    def to_domain(self) -> ReminderPatch:
+        """Convert only caller-supplied schedule fields to a domain patch."""
+        values = self.model_dump(exclude={"expected_version"}, exclude_unset=True)
+        return ReminderPatch(**values)
+
+
+class ReminderDeleteInput(BaseModel):
+    """Optimistic version required to delete one reminder."""
+
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(ge=0)
+
+
 class TodayQuery(BaseModel):
     """Trusted calendar context for owner-scoped due evaluation."""
 
@@ -221,6 +260,21 @@ def create_app(
 
     review_key = Depends(required_review_idempotency_key)
 
+    def required_reminder_idempotency_key(
+        idempotency_key: Annotated[
+            str | None,
+            Header(alias="Idempotency-Key"),
+        ] = None,
+    ) -> str:
+        if idempotency_key is None:
+            raise HTTPException(
+                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+                detail="reminder_idempotency_key_required",
+            )
+        return idempotency_key
+
+    reminder_key = Depends(required_reminder_idempotency_key)
+
     @app.exception_handler(HabitGoblinError)
     async def domain_error_handler(
         _request: Request[Any],
@@ -270,6 +324,10 @@ def create_app(
                 local_date=query.local_date,
             )
         )
+
+    @app.get("/v1/reminders/due")
+    def reminders_due(owner_id: Annotated[str, owner]) -> dict[str, Any]:
+        return _as_json(service.reminders_due(owner_id=owner_id))
 
     @app.get("/v1/habits/{habit_id}")
     def get_habit(habit_id: str, owner_id: Annotated[str, owner]) -> dict[str, Any]:
@@ -382,6 +440,76 @@ def create_app(
                 owner_id=owner_id,
                 habit_id=habit_id,
                 review_id=review_id,
+            )
+        )
+
+    @app.post(
+        "/v1/habits/{habit_id}/reminders",
+        status_code=HTTPStatus.CREATED,
+    )
+    def create_reminder(
+        habit_id: str,
+        payload: ReminderCreateInput,
+        owner_id: Annotated[str, owner],
+        idempotency_key: Annotated[str, reminder_key],
+    ) -> dict[str, Any]:
+        return _as_json(
+            service.create_reminder(
+                owner_id=owner_id,
+                habit_id=habit_id,
+                local_time=payload.local_time,
+                timezone=payload.timezone,
+                idempotency_key=idempotency_key,
+            )
+        )
+
+    @app.get("/v1/habits/{habit_id}/reminders")
+    def list_reminders(
+        habit_id: str,
+        owner_id: Annotated[str, owner],
+    ) -> list[dict[str, Any]]:
+        return [
+            _as_json(item)
+            for item in service.list_reminders(
+                owner_id=owner_id,
+                habit_id=habit_id,
+            )
+        ]
+
+    @app.patch("/v1/habits/{habit_id}/reminders/{reminder_id}")
+    def update_reminder(
+        habit_id: str,
+        reminder_id: str,
+        payload: ReminderPatchInput,
+        owner_id: Annotated[str, owner],
+        idempotency_key: Annotated[str, reminder_key],
+    ) -> dict[str, Any]:
+        return _as_json(
+            service.update_reminder(
+                owner_id=owner_id,
+                habit_id=habit_id,
+                reminder_id=reminder_id,
+                expected_version=payload.expected_version,
+                patch=payload.to_domain(),
+                idempotency_key=idempotency_key,
+            )
+        )
+
+    @app.delete("/v1/habits/{habit_id}/reminders/{reminder_id}")
+    def delete_reminder(
+        habit_id: str,
+        reminder_id: str,
+        payload: ReminderDeleteInput,
+        owner_id: Annotated[str, owner],
+        idempotency_key: Annotated[str, reminder_key],
+    ) -> dict[str, Any]:
+        return _as_json(
+            service.delete_reminder(
+                owner_id=owner_id,
+                habit_id=habit_id,
+                reminder_id=reminder_id,
+                expected_version=payload.expected_version,
+                idempotency_key=idempotency_key,
             )
         )
 

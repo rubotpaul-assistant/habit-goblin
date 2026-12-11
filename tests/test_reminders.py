@@ -1,14 +1,18 @@
 """Owner-scoped reminder record acceptance tests."""
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, date, datetime, time
 from pathlib import Path
+from threading import Barrier, Thread
+from unittest.mock import patch
 
 import pytest
 
 from habit_goblin.domain import (
     Cadence,
     Reminder,
+    ReminderDeletionReceipt,
     ReminderIdempotencyRequest,
     ReminderOperation,
     ReminderPatch,
@@ -279,6 +283,83 @@ def test_reminders_and_idempotency_survive_sqlite_restart(tmp_path: Path) -> Non
     assert reminders == [created]
     assert replayed.id == created.id
     assert replayed.replayed
+
+
+def test_concurrent_sqlite_reminder_retries_create_one_authoritative_record(
+    tmp_path: Path,
+) -> None:
+    """Serialize raced retries into one reminder and one durable receipt."""
+    database = tmp_path / "concurrent-reminders.sqlite3"
+    with (
+        SqliteHabitRepository(database) as first_repository,
+        SqliteHabitRepository(database) as second_repository,
+    ):
+        first = HabitService(first_repository)
+        second = HabitService(second_repository)
+        habit_id = _habit(first)
+        barrier = Barrier(2)
+
+        def synchronize(
+            replay: Callable[
+                [ReminderIdempotencyRequest],
+                Reminder | ReminderDeletionReceipt | None,
+            ],
+        ) -> Callable[
+            [ReminderIdempotencyRequest],
+            Reminder | ReminderDeletionReceipt | None,
+        ]:
+            def synchronized_replay(
+                request: ReminderIdempotencyRequest,
+            ) -> Reminder | ReminderDeletionReceipt | None:
+                replayed = replay(request)
+                if replayed is None:
+                    barrier.wait()
+                return replayed
+
+            return synchronized_replay
+
+        reminders: list[Reminder] = []
+        errors: list[Exception] = []
+
+        def create(service: HabitService) -> None:
+            try:
+                reminders.append(
+                    service.create_reminder(
+                        owner_id="owner-a",
+                        habit_id=habit_id,
+                        local_time=time(7, 15),
+                        timezone="America/Los_Angeles",
+                        idempotency_key="concurrent-reminder",
+                    )
+                )
+            except Exception as error:  # pragma: no cover - asserted below
+                errors.append(error)
+
+        with (
+            patch.object(
+                first_repository,
+                "replay_reminder_mutation",
+                synchronize(first_repository.replay_reminder_mutation),
+            ),
+            patch.object(
+                second_repository,
+                "replay_reminder_mutation",
+                synchronize(second_repository.replay_reminder_mutation),
+            ),
+        ):
+            threads = [
+                Thread(target=create, args=(service,)) for service in (first, second)
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+
+        assert not errors
+        assert len(reminders) == 2
+        assert len({reminder.id for reminder in reminders}) == 1
+        assert sorted(reminder.replayed for reminder in reminders) == [False, True]
+        assert len(first.list_reminders(owner_id="owner-a", habit_id=habit_id)) == 1
 
 
 def test_sqlite_reminder_edits_and_deletion_receipts_survive_restart(
