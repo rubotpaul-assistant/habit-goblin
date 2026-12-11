@@ -428,6 +428,7 @@ class InMemoryHabitRepository:
             replayed = self._replay_event_mutation(idempotency)
             if replayed is not None:
                 return replayed
+            self._assert_owned_parent(event.habit_id, event.owner_id)
             self._habit_events.setdefault(event.habit_id, []).append(deepcopy(event))
             self._store_receipt(idempotency, event_id=event.id, deleted=False)
             return event
@@ -534,6 +535,7 @@ class InMemoryHabitRepository:
             replayed = self._replay_review(idempotency)
             if replayed is not None:
                 return replayed
+            self._assert_owned_parent(review.habit_id, review.owner_id)
             if habit is not None:
                 self._assert_current_version(habit)
             self._reviews.setdefault(review.habit_id, []).append(deepcopy(review))
@@ -617,6 +619,7 @@ class InMemoryHabitRepository:
             replayed = self._replay_reminder_mutation(idempotency)
             if replayed is not None:
                 return replayed
+            self._assert_owned_parent(reminder.habit_id, reminder.owner_id)
             self._reminders.setdefault(reminder.habit_id, []).append(deepcopy(reminder))
             self._store_reminder_receipt(
                 idempotency,
@@ -738,6 +741,11 @@ class InMemoryHabitRepository:
     def _assert_current_version(self, habit: Habit) -> None:
         stored = self._habits.get(habit.id)
         if stored is None or stored.version != habit.version:
+            raise ConflictError(ErrorCode.HABIT_CONCURRENT_UPDATE)
+
+    def _assert_owned_parent(self, habit_id: str, owner_id: str) -> None:
+        habit = self._habits.get(habit_id)
+        if habit is None or habit.owner_id != owner_id:
             raise ConflictError(ErrorCode.HABIT_CONCURRENT_UPDATE)
 
 

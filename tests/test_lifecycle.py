@@ -5,7 +5,15 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from habit_goblin.domain import Cadence, HabitPatch, HabitState, Transition
+from habit_goblin.domain import (
+    Cadence,
+    EventKind,
+    Habit,
+    HabitPatch,
+    HabitState,
+    ReviewDecision,
+    Transition,
+)
 from habit_goblin.errors import (
     ConflictError,
     ForbiddenError,
@@ -14,6 +22,19 @@ from habit_goblin.errors import (
 )
 from habit_goblin.repository import InMemoryHabitRepository
 from habit_goblin.service import HabitService
+
+
+class _EraseAfterOwnedReadRepository(InMemoryHabitRepository):
+    """Erase an owner after returning the stale parent read to a writer."""
+
+    armed = False
+
+    def get_habit(self, habit_id: str) -> Habit | None:
+        habit = super().get_habit(habit_id)
+        if self.armed and habit is not None:
+            self.armed = False
+            self.erase_owner_data(habit.owner_id)
+        return habit
 
 
 @pytest.fixture
@@ -107,6 +128,53 @@ def test_owner_erasure_is_scoped_idempotent_and_releases_receipts(
         idempotency_key="offline-create-1",
     )
     assert recreated.id != erased.id
+
+
+@pytest.mark.parametrize("write_kind", ["event", "reminder", "keep_review"])
+def test_owner_erasure_serializes_in_flight_child_writes(write_kind: str) -> None:
+    repository = _EraseAfterOwnedReadRepository()
+    raced_service = HabitService(repository)
+    habit = raced_service.create_habit(
+        owner_id="owner-a",
+        name="Morning walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=15, target_unit="minutes"),
+    )
+    repository.armed = True
+
+    with pytest.raises(ConflictError, match="habit_concurrent_update"):
+        if write_kind == "event":
+            raced_service.create_event(
+                owner_id="owner-a",
+                habit_id=habit.id,
+                kind=EventKind.COMPLETION,
+                occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+                created_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+                note="must not survive erasure",
+                idempotency_key="event-race",
+            )
+        elif write_kind == "reminder":
+            raced_service.create_reminder(
+                owner_id="owner-a",
+                habit_id=habit.id,
+                local_time=datetime(2026, 12, 9, 8).time(),
+                timezone="UTC",
+                idempotency_key="reminder-race",
+            )
+        else:
+            raced_service.review_experiment(
+                owner_id="owner-a",
+                habit_id=habit.id,
+                energy_answer="steady",
+                friction_answer="low",
+                decision=ReviewDecision.KEEP,
+                reviewed_at=datetime(2026, 12, 9, 20, tzinfo=UTC),
+                today=date(2026, 12, 9),
+                idempotency_key="review-race",
+                reflection="must not survive erasure",
+            )
+
+    assert repository.erase_owner_data("owner-a").rows_erased == 0
 
 
 def test_create_rejects_invalid_idempotency_key(service: HabitService) -> None:
