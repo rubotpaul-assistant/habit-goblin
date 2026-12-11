@@ -14,6 +14,9 @@ from habit_goblin.domain import (
     HabitDueEvaluation,
     HabitState,
     LifecycleEvent,
+    Reminder,
+    ReminderDispatch,
+    ReminderDispatchEvaluation,
     TodayEvaluation,
     Transition,
 )
@@ -78,6 +81,70 @@ class RecurrenceService:
             local_date=evaluated_date,
             timezone=timezone,
             habits=habits,
+        )
+
+    def reminders_due(self, *, owner_id: str) -> ReminderDispatchEvaluation:
+        """Return dispatchable reminder occurrences for the current UTC minute."""
+        now = self._validated_now()
+        dispatches = tuple(
+            dispatch
+            for habit in self._repository.list_habits(owner_id)
+            for reminder in self._repository.list_reminders(habit.id)
+            if (
+                dispatch := self._due_reminder(
+                    habit=habit,
+                    reminder=reminder,
+                    now=now,
+                )
+            )
+            is not None
+        )
+        return ReminderDispatchEvaluation(evaluated_at=now, dispatches=dispatches)
+
+    def _due_reminder(
+        self,
+        *,
+        habit: Habit,
+        reminder: Reminder,
+        now: datetime,
+    ) -> ReminderDispatch | None:
+        zone = validated_zone(reminder.timezone)
+        local_date = now.astimezone(zone).date()
+        scheduled_for = self._scheduled_instant(reminder, local_date, zone)
+        if scheduled_for is None or not self._same_utc_minute(now, scheduled_for):
+            return None
+        evaluation = self._evaluate_habit(
+            habit=habit,
+            local_date=local_date,
+            zone=zone,
+            now=now,
+        )
+        if not evaluation.due:
+            return None
+        return ReminderDispatch(
+            reminder=reminder,
+            habit=habit,
+            scheduled_for=scheduled_for,
+        )
+
+    @staticmethod
+    def _scheduled_instant(
+        reminder: Reminder,
+        local_date: date,
+        zone: ZoneInfo,
+    ) -> datetime | None:
+        local_wall_time = datetime.combine(local_date, reminder.local_time)
+        scheduled_for = local_wall_time.replace(tzinfo=zone, fold=0).astimezone(UTC)
+        round_trip = scheduled_for.astimezone(zone).replace(tzinfo=None)
+        if round_trip != local_wall_time:
+            return None
+        return scheduled_for
+
+    @staticmethod
+    def _same_utc_minute(first: datetime, second: datetime) -> bool:
+        return first.replace(second=0, microsecond=0) == second.replace(
+            second=0,
+            microsecond=0,
         )
 
     def _validated_now(self) -> datetime:

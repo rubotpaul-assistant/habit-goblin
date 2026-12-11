@@ -26,6 +26,7 @@ from habit_goblin.domain import (
     LifecycleEvent,
     Reminder,
     ReminderDeletionReceipt,
+    ReminderDispatchEvaluation,
     ReminderIdempotencyRequest,
     ReminderOperation,
     ReminderPatch,
@@ -81,6 +82,10 @@ class HabitService:
             timezone=timezone,
             local_date=local_date,
         )
+
+    def reminders_due(self, *, owner_id: str) -> ReminderDispatchEvaluation:
+        """Evaluate owned reminder occurrences against the injected UTC clock."""
+        return self._recurrence.reminders_due(owner_id=owner_id)
 
     def create_habit(
         self,

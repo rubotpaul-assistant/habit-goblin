@@ -351,6 +351,23 @@ class ReminderDeletionReceipt:
 
 
 @dataclass(frozen=True, slots=True)
+class ReminderDispatch:
+    """One reminder occurrence eligible for idempotent external dispatch."""
+
+    reminder: Reminder
+    habit: Habit
+    scheduled_for: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ReminderDispatchEvaluation:
+    """Owner-scoped reminder occurrences due at one trusted UTC instant."""
+
+    evaluated_at: datetime
+    dispatches: tuple[ReminderDispatch, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class TransitionResult:
     """Transition result including idempotency information."""
 

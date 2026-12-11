@@ -1,7 +1,7 @@
 """Owner-scoped reminder record acceptance tests."""
 
 from dataclasses import replace
-from datetime import date, time
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 
 import pytest
@@ -12,6 +12,7 @@ from habit_goblin.domain import (
     ReminderIdempotencyRequest,
     ReminderOperation,
     ReminderPatch,
+    Transition,
 )
 from habit_goblin.errors import (
     ConflictError,
@@ -36,6 +37,102 @@ def _habit(service: HabitService, *, owner_id: str = "owner-a") -> str:
         start_date=date(2026, 12, 1),
         cadence=Cadence.daily(target=10, target_unit="minutes"),
     ).id
+
+
+def _scheduled_service(now: list[datetime]) -> HabitService:
+    return HabitService(InMemoryHabitRepository(), clock=lambda: now[0])
+
+
+def test_due_reminders_respect_owner_schedule_and_local_midnight() -> None:
+    """Derive each occurrence from its explicit zone and the trusted UTC clock."""
+    now = [datetime(2026, 12, 11, 7, 59, 45, tzinfo=UTC)]
+    service = _scheduled_service(now)
+    habit_id = _habit(service)
+    service.create_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        local_time=time(0),
+        timezone="America/Los_Angeles",
+        idempotency_key="midnight",
+    )
+
+    assert not service.reminders_due(owner_id="owner-a").dispatches
+    now[0] = datetime(2026, 12, 11, 8, 0, 30, tzinfo=UTC)
+    result = service.reminders_due(owner_id="owner-a")
+
+    assert len(result.dispatches) == 1
+    assert result.evaluated_at == now[0]
+    assert result.dispatches[0].scheduled_for == datetime(2026, 12, 11, 8, tzinfo=UTC)
+    assert not service.reminders_due(owner_id="owner-b").dispatches
+
+
+def test_due_reminders_follow_lifecycle_without_rewriting_schedule() -> None:
+    """Pause suppresses dispatch and resume restores the retained reminder."""
+    now = [datetime(2026, 12, 11, 15, 30, tzinfo=UTC)]
+    service = _scheduled_service(now)
+    habit_id = _habit(service)
+    reminder = service.create_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        local_time=time(7, 30),
+        timezone="America/Los_Angeles",
+        idempotency_key="morning",
+    )
+
+    assert service.reminders_due(owner_id="owner-a").dispatches
+    service.transition_habit(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        transition=Transition.PAUSE,
+        now=now[0],
+    )
+    assert not service.reminders_due(owner_id="owner-a").dispatches
+    service.transition_habit(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        transition=Transition.RESUME,
+        now=now[0],
+    )
+
+    dispatches = service.reminders_due(owner_id="owner-a").dispatches
+    assert [item.reminder for item in dispatches] == [reminder]
+
+
+def test_due_reminders_have_deterministic_dst_gap_and_fold_policy() -> None:
+    """Skip nonexistent wall times and dispatch the first repeated wall time once."""
+    now = [datetime(2026, 3, 8, 10, 30, tzinfo=UTC)]
+    service = _scheduled_service(now)
+    habit_id = service.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=date(2026, 1, 1),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    ).id
+    service.create_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        local_time=time(2, 30),
+        timezone="America/Los_Angeles",
+        idempotency_key="spring-gap",
+    )
+
+    assert not service.reminders_due(owner_id="owner-a").dispatches
+
+    now[0] = datetime(2026, 11, 1, 8, 30, tzinfo=UTC)
+    service.create_reminder(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        local_time=time(1, 30),
+        timezone="America/Los_Angeles",
+        idempotency_key="fall-fold",
+    )
+    first = service.reminders_due(owner_id="owner-a").dispatches
+    now[0] = datetime(2026, 11, 1, 9, 30, tzinfo=UTC)
+    second = service.reminders_due(owner_id="owner-a").dispatches
+
+    assert len(first) == 1
+    assert first[0].scheduled_for == datetime(2026, 11, 1, 8, 30, tzinfo=UTC)
+    assert not second
 
 
 def test_reminder_crud_is_owner_scoped_and_idempotent(service: HabitService) -> None:
