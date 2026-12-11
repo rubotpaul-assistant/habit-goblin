@@ -1,0 +1,128 @@
+"""Domain tests for effective-time Habit observations."""
+
+from datetime import UTC, datetime, timedelta, timezone
+
+import pytest
+
+from habit_goblin.domain import EventKind, EventPatch, HabitEvent, UnsetType
+from habit_goblin.errors import ValidationError
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        EventKind.COMPLETION,
+        EventKind.PARTIAL,
+        EventKind.INTENTIONAL_REST,
+        EventKind.SKIP,
+        EventKind.MISS,
+    ],
+)
+def test_all_observation_kinds_are_first_class(kind: EventKind) -> None:
+    """Represent every explicit observation without fabricating an event."""
+    event = HabitEvent(
+        id="event-1",
+        owner_id="owner-a",
+        habit_id="habit-1",
+        kind=kind,
+        occurred_at=datetime(2026, 12, 9, 8, tzinfo=UTC),
+        created_at=datetime(2026, 12, 10, 18, tzinfo=UTC),
+    )
+
+    assert event.kind is kind
+
+
+def test_event_effective_and_creation_times_are_normalized_to_utc() -> None:
+    """Preserve the two instants while giving persistence one canonical form."""
+    pacific = timezone(timedelta(hours=-8))
+    event = HabitEvent(
+        id="event-1",
+        owner_id="owner-a",
+        habit_id="habit-1",
+        kind=EventKind.COMPLETION,
+        occurred_at=datetime(2026, 12, 9, 8, tzinfo=pacific),
+        created_at=datetime(2026, 12, 10, 10, tzinfo=pacific),
+        quantity=10,
+        unit="minutes",
+    )
+
+    assert event.occurred_at.tzinfo is UTC
+    assert event.created_at.tzinfo is UTC
+    assert event.occurred_at == datetime(2026, 12, 9, 16, tzinfo=UTC)
+    assert event.created_at == datetime(2026, 12, 10, 18, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("occurred_at", "created_at"),
+    [
+        (
+            datetime(2026, 12, 9, 8),
+            datetime(2026, 12, 10, 18, tzinfo=UTC),
+        ),
+        (
+            datetime(2026, 12, 9, 8, tzinfo=UTC),
+            datetime(2026, 12, 10, 18),
+        ),
+    ],
+)
+def test_event_rejects_ambiguous_timestamps(
+    occurred_at: datetime,
+    created_at: datetime,
+) -> None:
+    """Reject naive instants before an event reaches persistence."""
+    with pytest.raises(ValidationError, match="event_timestamp_invalid"):
+        HabitEvent(
+            id="event-1",
+            owner_id="owner-a",
+            habit_id="habit-1",
+            kind=EventKind.COMPLETION,
+            occurred_at=occurred_at,
+            created_at=created_at,
+        )
+
+
+@pytest.mark.parametrize("quantity", [0, -1, float("nan"), float("inf")])
+def test_event_rejects_invalid_quantities(quantity: float) -> None:
+    """Accept only finite positive observations."""
+    with pytest.raises(ValidationError, match="event_quantity_invalid"):
+        HabitEvent(
+            id="event-1",
+            owner_id="owner-a",
+            habit_id="habit-1",
+            kind=EventKind.PARTIAL,
+            occurred_at=datetime(2026, 12, 9, 8, tzinfo=UTC),
+            created_at=datetime(2026, 12, 10, 18, tzinfo=UTC),
+            quantity=quantity,
+            unit="minutes",
+        )
+
+
+@pytest.mark.parametrize(
+    ("quantity", "unit"),
+    [(1, None), (1, " "), (None, "minutes")],
+)
+def test_event_requires_quantity_and_unit_together(
+    quantity: float | None,
+    unit: str | None,
+) -> None:
+    """Reject incomplete measurement pairs atomically."""
+    with pytest.raises(ValidationError, match="event_measurement_invalid"):
+        HabitEvent(
+            id="event-1",
+            owner_id="owner-a",
+            habit_id="habit-1",
+            kind=EventKind.COMPLETION,
+            occurred_at=datetime(2026, 12, 9, 8, tzinfo=UTC),
+            created_at=datetime(2026, 12, 10, 18, tzinfo=UTC),
+            quantity=quantity,
+            unit=unit,
+        )
+
+
+def test_event_patch_distinguishes_omitted_fields_from_note_clear() -> None:
+    """Support correction and explicit sensitive-note deletion."""
+    omitted = EventPatch()
+    cleared = EventPatch(note=None)
+
+    assert isinstance(omitted.note, UnsetType)
+    assert cleared.note is None
