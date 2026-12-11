@@ -22,6 +22,7 @@ from habit_goblin.domain import (
     HabitState,
     IdempotencyRequest,
     LifecycleEvent,
+    TodayEvaluation,
     Transition,
     TransitionResult,
     UnsetType,
@@ -33,16 +34,43 @@ from habit_goblin.errors import (
     NotFoundError,
     ValidationError,
 )
+from habit_goblin.recurrence import RecurrenceService
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from habit_goblin.repository import HabitRepository
 
 
 class HabitService:
     """Enforce Habit invariants independently of HTTP, MCP, or Adepthood."""
 
-    def __init__(self, repository: HabitRepository) -> None:
+    def __init__(
+        self,
+        repository: HabitRepository,
+        *,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
         self._repository = repository
+        self._recurrence = (
+            RecurrenceService(repository)
+            if clock is None
+            else RecurrenceService(repository, clock=clock)
+        )
+
+    def today(
+        self,
+        *,
+        owner_id: str,
+        timezone: str,
+        local_date: date | None = None,
+    ) -> TodayEvaluation:
+        """Evaluate every owned Habit on one trusted local calendar."""
+        return self._recurrence.today(
+            owner_id=owner_id,
+            timezone=timezone,
+            local_date=local_date,
+        )
 
     def create_habit(
         self,

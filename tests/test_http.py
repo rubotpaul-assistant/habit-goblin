@@ -217,3 +217,39 @@ def test_http_event_errors_are_stable_and_do_not_echo_sensitive_notes() -> None:
     assert invalid.status_code == 422
     assert invalid.json() == {"detail": "event_timestamp_invalid"}
     assert "never echo this private note" not in invalid.text
+
+
+def test_http_today_uses_authenticated_owner_and_strict_query_contract() -> None:
+    """Expose deterministic owner-scoped due decisions without host calendar use."""
+    codec = OwnerTokenCodec(secret=b"test-only-owner-token-key", now=lambda: NOW)
+    service = HabitService(InMemoryHabitRepository(), clock=lambda: NOW)
+    client = TestClient(create_app(service=service, tokens=codec))
+    owner_headers = _authorization(codec, "owner-a")
+    other_headers = _authorization(codec, "owner-b")
+    client.post("/v1/habits", headers=owner_headers, json=_habit_payload())
+    client.post("/v1/habits", headers=other_headers, json=_habit_payload())
+
+    response = client.get(
+        "/v1/habits/today",
+        headers=owner_headers,
+        params={"timezone": "America/Los_Angeles"},
+    )
+    invalid_zone = client.get(
+        "/v1/habits/today",
+        headers=owner_headers,
+        params={"timezone": "UTC+02:00"},
+    )
+    unknown_field = client.get(
+        "/v1/habits/today",
+        headers=owner_headers,
+        params={"timezone": "UTC", "owner_id": "owner-b"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["local_date"] == "2026-12-09"
+    assert len(response.json()["habits"]) == 1
+    assert response.json()["habits"][0]["habit"]["owner_id"] == "owner-a"
+    assert response.json()["habits"][0]["rule"] == "daily_cadence"
+    assert invalid_zone.status_code == 422
+    assert invalid_zone.json() == {"detail": "timezone_invalid"}
+    assert unknown_field.status_code == 422

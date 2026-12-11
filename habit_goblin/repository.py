@@ -41,6 +41,10 @@ class HabitRepository(Protocol):
         """Load a Habit by its service-owned identifier."""
         ...
 
+    def list_habits(self, owner_id: str) -> list[Habit]:
+        """Return every Habit belonging to one authenticated owner."""
+        ...
+
     def save_habit(
         self,
         habit: Habit,
@@ -132,6 +136,18 @@ class InMemoryHabitRepository:
     def get_habit(self, habit_id: str) -> Habit | None:
         habit = self._habits.get(habit_id)
         return deepcopy(habit) if habit is not None else None
+
+    def list_habits(self, owner_id: str) -> list[Habit]:
+        return deepcopy(
+            sorted(
+                (
+                    habit
+                    for habit in self._habits.values()
+                    if habit.owner_id == owner_id
+                ),
+                key=lambda habit: (habit.name.casefold(), habit.id),
+            )
+        )
 
     def save_habit(
         self,
@@ -444,6 +460,18 @@ class SqliteHabitRepository:
                 "SELECT * FROM habits WHERE id = ?", (habit_id,)
             ).fetchone()
         return self._habit_from_row(row) if row is not None else None
+
+    def list_habits(self, owner_id: str) -> list[Habit]:
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT * FROM habits
+                WHERE owner_id = ?
+                ORDER BY name COLLATE NOCASE, id
+                """,
+                (owner_id,),
+            ).fetchall()
+        return [self._habit_from_row(row) for row in rows]
 
     def save_habit(
         self,

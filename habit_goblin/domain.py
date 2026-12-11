@@ -84,6 +84,18 @@ class EventOperation(StrEnum):
     DELETE = "delete"
 
 
+class DueRule(StrEnum):
+    """Stable explanations for one Habit on one local calendar date."""
+
+    DAILY = "daily_cadence"
+    WEEKLY_WEEKDAY = "weekly_scheduled_weekday"
+    WEEKLY_OFF_DAY = "weekly_unscheduled_weekday"
+    BEFORE_START = "before_start_date"
+    AFTER_END = "after_end_date"
+    PAUSED = "paused"
+    ARCHIVED = "archived"
+
+
 class UnsetType:
     """Sentinel type distinguishing an omitted patch field from explicit null."""
 
@@ -254,3 +266,25 @@ class TransitionResult:
 
     habit: Habit
     changed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class HabitDueEvaluation:
+    """Due decision and explicit observations for one owned Habit."""
+
+    habit: Habit
+    cadence: Cadence
+    due: bool
+    rule: DueRule
+    explanation: str
+    observations: tuple[HabitEvent, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TodayEvaluation:
+    """Owner-scoped Habit decisions for one validated local date."""
+
+    evaluated_at: datetime
+    local_date: date
+    timezone: str
+    habits: tuple[HabitDueEvaluation, ...]

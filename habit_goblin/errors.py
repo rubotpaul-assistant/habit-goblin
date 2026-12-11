@@ -32,6 +32,8 @@ class ErrorCode(StrEnum):
     EVENT_CONCURRENT_UPDATE = "event_concurrent_update"
     EVENT_IDEMPOTENCY_KEY_INVALID = "event_idempotency_key_invalid"
     EVENT_IDEMPOTENCY_CONFLICT = "event_idempotency_conflict"
+    TIMEZONE_INVALID = "timezone_invalid"
+    EVALUATION_CLOCK_INVALID = "evaluation_clock_invalid"
 
 
 class HabitGoblinError(Exception):
