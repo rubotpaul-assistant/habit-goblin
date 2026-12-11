@@ -373,23 +373,25 @@ class InMemoryHabitRepository:
         habit: Habit,
         cadence_revision: CadenceRevision | None = None,
     ) -> None:
-        self._assert_current_version(habit)
-        saved = deepcopy(habit)
-        saved.version += 1
-        if cadence_revision is not None:
-            self._cadences.setdefault(cadence_revision.habit_id, []).append(
-                deepcopy(cadence_revision)
-            )
-        self._habits[habit.id] = saved
-        habit.version = saved.version
+        with self._lock:
+            self._assert_current_version(habit)
+            saved = deepcopy(habit)
+            saved.version += 1
+            if cadence_revision is not None:
+                self._cadences.setdefault(cadence_revision.habit_id, []).append(
+                    deepcopy(cadence_revision)
+                )
+            self._habits[habit.id] = saved
+            habit.version = saved.version
 
     def save_transition(self, habit: Habit, event: LifecycleEvent) -> None:
-        self._assert_current_version(habit)
-        saved = deepcopy(habit)
-        saved.version += 1
-        self._events.setdefault(event.habit_id, []).append(deepcopy(event))
-        self._habits[habit.id] = saved
-        habit.version = saved.version
+        with self._lock:
+            self._assert_current_version(habit)
+            saved = deepcopy(habit)
+            saved.version += 1
+            self._events.setdefault(event.habit_id, []).append(deepcopy(event))
+            self._habits[habit.id] = saved
+            habit.version = saved.version
 
     def cadence_history(self, habit_id: str) -> list[CadenceRevision]:
         revisions = self._cadences.get(habit_id, [])
