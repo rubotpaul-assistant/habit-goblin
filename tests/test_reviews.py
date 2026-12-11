@@ -1,0 +1,312 @@
+"""Atomic experiment-review acceptance tests."""
+
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from habit_goblin.domain import Cadence, HabitPatch, HabitState, ReviewDecision
+from habit_goblin.errors import ConflictError, ValidationError
+from habit_goblin.repository import InMemoryHabitRepository, SqliteHabitRepository
+from habit_goblin.service import HabitService
+
+
+@pytest.fixture
+def service() -> HabitService:
+    """Create an isolated service for each review scenario."""
+    return HabitService(InMemoryHabitRepository())
+
+
+def _habit(service: HabitService) -> str:
+    return service.create_habit(
+        owner_id="owner-a",
+        name="Morning walk",
+        start_date=date(2026, 12, 1),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    ).id
+
+
+@pytest.mark.parametrize(
+    ("decision", "expected_state"),
+    [
+        (ReviewDecision.KEEP, HabitState.ACTIVE),
+        (ReviewDecision.PAUSE, HabitState.PAUSED),
+        (ReviewDecision.RELEASE, HabitState.ARCHIVED),
+    ],
+)
+def test_review_persists_explicit_decision_and_only_its_effect(
+    service: HabitService,
+    decision: ReviewDecision,
+    expected_state: HabitState,
+) -> None:
+    habit_id = _habit(service)
+    reviewed_at = datetime(2026, 12, 11, 6, tzinfo=UTC)
+
+    review = service.review_experiment(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        energy_answer="more energy",
+        friction_answer="shoes by the door helped",
+        decision=decision,
+        reflection="Private words stay private.",
+        reviewed_at=reviewed_at,
+        today=reviewed_at.date(),
+        idempotency_key=f"review-{decision.value}",
+    )
+
+    assert review.decision is decision
+    assert review.energy_answer == "more energy"
+    assert review.friction_answer == "shoes by the door helped"
+    assert review.reflection == "Private words stay private."
+    assert service.get_habit(owner_id="owner-a", habit_id=habit_id).state is (
+        expected_state
+    )
+
+
+def test_revise_applies_only_the_explicit_patch(service: HabitService) -> None:
+    habit_id = _habit(service)
+    reviewed_at = datetime(2026, 12, 11, 6, tzinfo=UTC)
+
+    service.review_experiment(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        energy_answer="steady",
+        friction_answer="duration was too ambitious",
+        decision=ReviewDecision.REVISE,
+        revision=HabitPatch(name="Short morning walk", smallest_completion_unit=0.5),
+        reviewed_at=reviewed_at,
+        today=reviewed_at.date(),
+        idempotency_key="review-revise",
+    )
+
+    habit = service.get_habit(owner_id="owner-a", habit_id=habit_id)
+    assert habit.name == "Short morning walk"
+    assert habit.smallest_completion_unit == 0.5
+    assert habit.cadence == Cadence.daily(target=10, target_unit="minutes")
+
+
+def test_invalid_revision_persists_neither_review_nor_mutation(
+    service: HabitService,
+) -> None:
+    habit_id = _habit(service)
+    reviewed_at = datetime(2026, 12, 11, 6, tzinfo=UTC)
+
+    with pytest.raises(ValidationError):
+        service.review_experiment(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            energy_answer="steady",
+            friction_answer="duration was too ambitious",
+            decision=ReviewDecision.REVISE,
+            revision=HabitPatch(name="   "),
+            reviewed_at=reviewed_at,
+            today=reviewed_at.date(),
+            idempotency_key="invalid-revise",
+        )
+
+    assert not service.list_reviews(owner_id="owner-a", habit_id=habit_id)
+    assert service.get_habit(owner_id="owner-a", habit_id=habit_id).name == (
+        "Morning walk"
+    )
+
+
+def test_review_retry_replays_without_duplicate_effect(service: HabitService) -> None:
+    habit_id = _habit(service)
+    reviewed_at = datetime(2026, 12, 11, 6, tzinfo=UTC)
+    first = service.review_experiment(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        energy_answer="steady",
+        friction_answer="calendar helped",
+        decision=ReviewDecision.PAUSE,
+        reviewed_at=reviewed_at,
+        today=reviewed_at.date(),
+        idempotency_key="retry-review",
+    )
+    replayed = service.review_experiment(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        energy_answer="steady",
+        friction_answer="calendar helped",
+        decision=ReviewDecision.PAUSE,
+        reviewed_at=reviewed_at,
+        today=reviewed_at.date(),
+        idempotency_key="retry-review",
+    )
+
+    assert replayed.id == first.id
+    assert replayed.replayed
+    assert len(service.list_reviews(owner_id="owner-a", habit_id=habit_id)) == 1
+    assert len(service.lifecycle_history(owner_id="owner-a", habit_id=habit_id)) == 1
+
+
+def test_review_retry_rejects_changed_payload(service: HabitService) -> None:
+    habit_id = _habit(service)
+    reviewed_at = datetime(2026, 12, 11, 6, tzinfo=UTC)
+    service.review_experiment(
+        owner_id="owner-a",
+        habit_id=habit_id,
+        energy_answer="steady",
+        friction_answer="calendar helped",
+        decision=ReviewDecision.KEEP,
+        reviewed_at=reviewed_at,
+        today=reviewed_at.date(),
+        idempotency_key="changed-review",
+    )
+
+    with pytest.raises(ConflictError, match="review_idempotency_conflict"):
+        service.review_experiment(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            energy_answer="drained",
+            friction_answer="calendar helped",
+            decision=ReviewDecision.KEEP,
+            reviewed_at=reviewed_at + timedelta(minutes=1),
+            today=reviewed_at.date(),
+            idempotency_key="changed-review",
+        )
+
+
+def test_review_requires_structured_answers_and_offset_timestamp(
+    service: HabitService,
+) -> None:
+    habit_id = _habit(service)
+
+    with pytest.raises(ValidationError, match="review_answer_invalid"):
+        service.review_experiment(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            energy_answer=" ",
+            friction_answer="manageable",
+            decision=ReviewDecision.KEEP,
+            reviewed_at=datetime(2026, 12, 11, 6, tzinfo=UTC),
+            today=date(2026, 12, 11),
+            idempotency_key="blank-answer",
+        )
+
+    with pytest.raises(ValidationError, match="review_timestamp_invalid"):
+        service.review_experiment(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            energy_answer="steady",
+            friction_answer="manageable",
+            decision=ReviewDecision.KEEP,
+            reviewed_at=datetime(2026, 12, 11, 6),
+            today=date(2026, 12, 11),
+            idempotency_key="naive-time",
+        )
+
+
+def test_review_and_pause_effect_survive_sqlite_restart(tmp_path: Path) -> None:
+    database = tmp_path / "reviews.sqlite3"
+    reviewed_at = datetime(2026, 12, 11, 6, tzinfo=UTC)
+    with SqliteHabitRepository(database) as repository:
+        service = HabitService(repository)
+        habit_id = _habit(service)
+        created = service.review_experiment(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            energy_answer="steady",
+            friction_answer="calendar helped",
+            decision=ReviewDecision.PAUSE,
+            reflection="Sensitive reflection",
+            reviewed_at=reviewed_at,
+            today=reviewed_at.date(),
+            idempotency_key="durable-review",
+        )
+
+    with SqliteHabitRepository(database) as repository:
+        service = HabitService(repository)
+        reviews = service.list_reviews(owner_id="owner-a", habit_id=habit_id)
+        replayed = service.review_experiment(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            energy_answer="steady",
+            friction_answer="calendar helped",
+            decision=ReviewDecision.PAUSE,
+            reflection="Sensitive reflection",
+            reviewed_at=reviewed_at,
+            today=reviewed_at.date(),
+            idempotency_key="durable-review",
+        )
+
+        assert reviews == [created]
+        assert replayed.id == created.id
+        assert replayed.replayed
+        assert (
+            service.get_habit(owner_id="owner-a", habit_id=habit_id).state
+            is HabitState.PAUSED
+        )
+        assert (
+            len(service.lifecycle_history(owner_id="owner-a", habit_id=habit_id)) == 1
+        )
+
+
+def test_sqlite_revision_and_future_cadence_commit_with_review(tmp_path: Path) -> None:
+    database = tmp_path / "review-revision.sqlite3"
+    reviewed_at = datetime(2026, 12, 11, 6, tzinfo=UTC)
+    revised_cadence = Cadence.weekly(
+        target=3,
+        target_unit="walks",
+        days_of_week=("Mon", "Wed", "Fri"),
+    )
+    with SqliteHabitRepository(database) as repository:
+        service = HabitService(repository)
+        habit_id = _habit(service)
+        service.review_experiment(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            energy_answer="steady",
+            friction_answer="daily was too frequent",
+            decision=ReviewDecision.REVISE,
+            revision=HabitPatch(
+                name="Three walks",
+                cadence=revised_cadence,
+                cadence_effective_on=date(2026, 12, 15),
+            ),
+            reviewed_at=reviewed_at,
+            today=reviewed_at.date(),
+            idempotency_key="durable-revision",
+        )
+
+        assert (
+            service.get_habit(owner_id="owner-a", habit_id=habit_id).name
+            == "Three walks"
+        )
+        assert [
+            item.cadence
+            for item in service.cadence_history(owner_id="owner-a", habit_id=habit_id)
+        ] == [Cadence.daily(target=10, target_unit="minutes"), revised_cadence]
+
+
+def test_review_rejects_revision_on_a_non_revise_decision(
+    service: HabitService,
+) -> None:
+    habit_id = _habit(service)
+    reviewed_at = datetime(2026, 12, 11, 6, tzinfo=UTC)
+
+    with pytest.raises(ValidationError, match="review_revision_not_allowed"):
+        service.review_experiment(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            energy_answer="steady",
+            friction_answer="manageable",
+            decision=ReviewDecision.KEEP,
+            revision=HabitPatch(name="Unexpected"),
+            reviewed_at=reviewed_at,
+            today=reviewed_at.date(),
+            idempotency_key="invalid-keep-patch",
+        )
+
+    with pytest.raises(ValidationError, match="review_revision_required"):
+        service.review_experiment(
+            owner_id="owner-a",
+            habit_id=habit_id,
+            energy_answer="steady",
+            friction_answer="manageable",
+            decision=ReviewDecision.REVISE,
+            revision=HabitPatch(),
+            reviewed_at=reviewed_at,
+            today=reviewed_at.date(),
+            idempotency_key="empty-revise-patch",
+        )

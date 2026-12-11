@@ -84,6 +84,15 @@ class EventOperation(StrEnum):
     DELETE = "delete"
 
 
+class ReviewDecision(StrEnum):
+    """An owner's explicit conclusion after reviewing one experiment."""
+
+    KEEP = "keep"
+    REVISE = "revise"
+    PAUSE = "pause"
+    RELEASE = "release"
+
+
 class DueRule(StrEnum):
     """Stable explanations for one Habit on one local calendar date."""
 
@@ -258,6 +267,35 @@ class EventDeletionReceipt:
     event_id: str
     deleted: bool = True
     replayed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ExperimentReview:
+    """Owner-authored answers and the explicit decision applied with them."""
+
+    id: str
+    owner_id: str
+    habit_id: str
+    energy_answer: str
+    friction_answer: str
+    decision: ReviewDecision
+    reviewed_at: datetime
+    reflection: str | None = None
+    replayed: bool = field(default=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self.reviewed_at.utcoffset() is None:
+            raise ValidationError(ErrorCode.REVIEW_TIMESTAMP_INVALID)
+        object.__setattr__(self, "reviewed_at", self.reviewed_at.astimezone(UTC))
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewIdempotencyRequest:
+    """One owner-scoped review retry fingerprint."""
+
+    owner_id: str
+    key: str
+    request_hash: str
 
 
 @dataclass(frozen=True, slots=True)

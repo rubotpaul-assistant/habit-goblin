@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from copy import deepcopy
 from datetime import date, datetime
 from math import isfinite
 from typing import TYPE_CHECKING
@@ -16,12 +17,15 @@ from habit_goblin.domain import (
     EventKind,
     EventOperation,
     EventPatch,
+    ExperimentReview,
     Habit,
     HabitEvent,
     HabitPatch,
     HabitState,
     IdempotencyRequest,
     LifecycleEvent,
+    ReviewDecision,
+    ReviewIdempotencyRequest,
     TodayEvaluation,
     Transition,
     TransitionResult,
@@ -216,6 +220,204 @@ class HabitService:
         self.get_habit(owner_id=owner_id, habit_id=habit_id)
         return self._repository.lifecycle_history(habit_id)
 
+    def review_experiment(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        energy_answer: str,
+        friction_answer: str,
+        decision: ReviewDecision,
+        reviewed_at: datetime,
+        today: date,
+        idempotency_key: str,
+        reflection: str | None = None,
+        revision: HabitPatch | None = None,
+    ) -> ExperimentReview:
+        """Persist explicit answers and atomically apply the chosen effect."""
+        energy = energy_answer.strip()
+        friction = friction_answer.strip()
+        if not energy or not friction:
+            raise ValidationError(ErrorCode.REVIEW_ANSWER_INVALID)
+        review = ExperimentReview(
+            id=str(uuid4()),
+            owner_id=owner_id,
+            habit_id=habit_id,
+            energy_answer=energy,
+            friction_answer=friction,
+            decision=decision,
+            reflection=reflection,
+            reviewed_at=reviewed_at,
+        )
+        request = self._review_idempotency_request(
+            owner_id=owner_id,
+            key=idempotency_key,
+            review=review,
+            revision=revision,
+        )
+        replayed = self._repository.replay_review(request)
+        if replayed is not None:
+            return replayed
+        habit = self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        saved_habit, cadence_revision, lifecycle_event = self._review_effect(
+            habit=habit,
+            decision=decision,
+            revision=revision,
+            reviewed_at=review.reviewed_at,
+            today=today,
+        )
+        return self._repository.save_review(
+            review,
+            idempotency=request,
+            habit=saved_habit,
+            cadence_revision=cadence_revision,
+            lifecycle_event=lifecycle_event,
+        )
+
+    def list_reviews(self, *, owner_id: str, habit_id: str) -> list[ExperimentReview]:
+        """Return experiment reviews for one owned Habit."""
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        return self._repository.list_reviews(habit_id)
+
+    def _review_effect(
+        self,
+        *,
+        habit: Habit,
+        decision: ReviewDecision,
+        revision: HabitPatch | None,
+        reviewed_at: datetime,
+        today: date,
+    ) -> tuple[Habit | None, CadenceRevision | None, LifecycleEvent | None]:
+        if decision is ReviewDecision.REVISE:
+            return self._revision_effect(habit=habit, revision=revision, today=today)
+        if revision is not None:
+            raise ValidationError(ErrorCode.REVIEW_REVISION_NOT_ALLOWED)
+        if decision is ReviewDecision.KEEP:
+            return None, None, None
+        if decision is ReviewDecision.PAUSE:
+            return self._review_transition_effect(
+                habit=habit,
+                transition=Transition.PAUSE,
+                occurred_at=reviewed_at,
+            )
+        return self._review_transition_effect(
+            habit=habit,
+            transition=Transition.ARCHIVE,
+            occurred_at=reviewed_at,
+        )
+
+    def _revision_effect(
+        self,
+        *,
+        habit: Habit,
+        revision: HabitPatch | None,
+        today: date,
+    ) -> tuple[Habit, CadenceRevision | None, None]:
+        if revision is None or not self._patch_has_value(revision):
+            raise ValidationError(ErrorCode.REVIEW_REVISION_REQUIRED)
+        revised = deepcopy(habit)
+        self._apply_text_patch(habit=revised, patch=revision)
+        self._apply_date_patch(habit=revised, patch=revision)
+        self._apply_smallest_unit_patch(habit=revised, patch=revision)
+        cadence = self._build_cadence_revision(
+            habit=revised,
+            patch=revision,
+            today=today,
+        )
+        return revised, cadence, None
+
+    @staticmethod
+    def _review_transition_effect(
+        *,
+        habit: Habit,
+        transition: Transition,
+        occurred_at: datetime,
+    ) -> tuple[Habit | None, None, LifecycleEvent | None]:
+        changed = deepcopy(habit)
+        if transition is Transition.PAUSE:
+            if changed.state is HabitState.ARCHIVED:
+                raise ConflictError(ErrorCode.ARCHIVED_HABIT_CANNOT_PAUSE)
+            if changed.state is HabitState.PAUSED:
+                return None, None, None
+            changed.state = HabitState.PAUSED
+            changed.paused_at = occurred_at
+        else:
+            if changed.state is HabitState.ARCHIVED:
+                return None, None, None
+            changed.state = HabitState.ARCHIVED
+            changed.archived_at = occurred_at
+            changed.paused_at = None
+        return (
+            changed,
+            None,
+            LifecycleEvent(
+                id=str(uuid4()),
+                habit_id=habit.id,
+                transition=transition,
+                occurred_at=occurred_at,
+            ),
+        )
+
+    @staticmethod
+    def _patch_has_value(patch: HabitPatch) -> bool:
+        return any(
+            not isinstance(value, UnsetType)
+            for value in (
+                patch.name,
+                patch.intention,
+                patch.end_date,
+                patch.review_date,
+                patch.smallest_completion_unit,
+                patch.cadence,
+                patch.cadence_effective_on,
+            )
+        )
+
+    @staticmethod
+    def _review_idempotency_request(
+        *,
+        owner_id: str,
+        key: str,
+        review: ExperimentReview,
+        revision: HabitPatch | None,
+    ) -> ReviewIdempotencyRequest:
+        clean_key = key.strip()
+        if not clean_key or len(clean_key) > 200:
+            raise ValidationError(ErrorCode.REVIEW_IDEMPOTENCY_KEY_INVALID)
+        payload = {
+            "habit_id": review.habit_id,
+            "energy_answer": review.energy_answer,
+            "friction_answer": review.friction_answer,
+            "decision": review.decision.value,
+            "reflection": review.reflection,
+            "reviewed_at": review.reviewed_at.isoformat(),
+            "revision": HabitService._habit_patch_payload(revision),
+        }
+        encoded = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+        return ReviewIdempotencyRequest(
+            owner_id=owner_id,
+            key=clean_key,
+            request_hash=hashlib.sha256(encoded).hexdigest(),
+        )
+
+    @staticmethod
+    def _habit_patch_payload(patch: HabitPatch | None) -> object:
+        if patch is None:
+            return None
+        return {
+            "name": HabitService._canonical_patch_value(patch.name),
+            "intention": HabitService._canonical_patch_value(patch.intention),
+            "end_date": HabitService._canonical_patch_value(patch.end_date),
+            "review_date": HabitService._canonical_patch_value(patch.review_date),
+            "smallest_completion_unit": HabitService._canonical_patch_value(
+                patch.smallest_completion_unit
+            ),
+            "cadence": HabitService._canonical_patch_value(patch.cadence),
+            "cadence_effective_on": HabitService._canonical_patch_value(
+                patch.cadence_effective_on
+            ),
+        }
+
     def create_event(
         self,
         *,
@@ -390,7 +592,14 @@ class HabitService:
             return {"omitted": True}
         if isinstance(value, EventKind):
             return value.value
-        if isinstance(value, datetime):
+        if isinstance(value, Cadence):
+            return {
+                "target": value.target,
+                "target_unit": value.target_unit,
+                "frequency_unit": value.frequency_unit,
+                "days_of_week": value.days_of_week,
+            }
+        if isinstance(value, date | datetime):
             return value.isoformat()
         return value
 
