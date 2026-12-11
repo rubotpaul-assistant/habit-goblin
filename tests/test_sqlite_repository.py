@@ -126,16 +126,15 @@ def test_transition_rolls_back_when_history_insert_fails(tmp_path: Path) -> None
             start_date=date(2026, 12, 9),
             cadence=Cadence.daily(target=10, target_unit="minutes"),
         )
+        trigger_sql = """
+            CREATE TRIGGER reject_lifecycle_event
+            BEFORE INSERT ON lifecycle_events
+            BEGIN
+                SELECT RAISE(ABORT, 'injected lifecycle failure');
+            END
+        """
         with sqlite3.connect(database) as connection:
-            connection.execute(
-                """
-                CREATE TRIGGER reject_lifecycle_event
-                BEFORE INSERT ON lifecycle_events
-                BEGIN
-                    SELECT RAISE(ABORT, 'injected lifecycle failure');
-                END
-                """
-            )
+            connection.execute(trigger_sql)
 
         with pytest.raises(sqlite3.IntegrityError):
             service.transition_habit(
