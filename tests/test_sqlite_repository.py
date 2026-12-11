@@ -71,6 +71,58 @@ def test_habit_history_survives_repository_restart(tmp_path: Path) -> None:
     restarted_repository.close()
 
 
+def test_habit_create_idempotency_survives_restart_and_concurrent_retries(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "habit-goblin.sqlite3"
+    first_repository = SqliteHabitRepository(database)
+    second_repository = SqliteHabitRepository(database)
+    first = HabitService(first_repository)
+    second = HabitService(second_repository)
+    barrier = Barrier(2)
+    results: list[str] = []
+    errors: list[BaseException] = []
+
+    def create(service: HabitService) -> None:
+        try:
+            barrier.wait()
+            results.append(
+                service.create_habit(
+                    owner_id="owner-a",
+                    name="Walk",
+                    start_date=date(2026, 12, 9),
+                    cadence=Cadence.daily(target=10, target_unit="minutes"),
+                    idempotency_key="concurrent-habit-create",
+                ).id
+            )
+        except BaseException as error:  # pragma: no cover - assertion reports it
+            errors.append(error)
+
+    threads = [Thread(target=create, args=(service,)) for service in (first, second)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert not errors
+    assert len(set(results)) == 1
+    assert len(first.list_habits(owner_id="owner-a")) == 1
+    first_repository.close()
+    second_repository.close()
+
+    with SqliteHabitRepository(database) as restarted_repository:
+        restarted = HabitService(restarted_repository)
+        replayed = restarted.create_habit(
+            owner_id="owner-a",
+            name="Walk",
+            start_date=date(2026, 12, 9),
+            cadence=Cadence.daily(target=10, target_unit="minutes"),
+            idempotency_key="concurrent-habit-create",
+        )
+        assert replayed.id == results[0]
+        assert len(restarted.list_habits(owner_id="owner-a")) == 1
+
+
 def test_event_ledger_survives_repository_restart(tmp_path: Path) -> None:
     """Persist effective and creation instants without rewriting either one."""
     database = tmp_path / "habit-goblin.sqlite3"

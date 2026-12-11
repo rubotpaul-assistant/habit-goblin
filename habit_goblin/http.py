@@ -301,6 +301,7 @@ def create_app(
     def create_habit(
         payload: HabitCreateInput,
         owner_id: Annotated[str, owner],
+        idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
     ) -> dict[str, Any]:
         habit = service.create_habit(
             owner_id=owner_id,
@@ -309,8 +310,13 @@ def create_app(
             start_date=payload.start_date,
             smallest_completion_unit=payload.smallest_completion_unit,
             cadence=payload.cadence.to_domain(),
+            idempotency_key=idempotency_key,
         )
         return _as_json(habit)
+
+    @app.get("/v1/habits")
+    def list_habits(owner_id: Annotated[str, owner]) -> list[dict[str, Any]]:
+        return [_as_json(habit) for habit in service.list_habits(owner_id=owner_id)]
 
     @app.get("/v1/habits/today")
     def today(

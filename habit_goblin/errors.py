@@ -13,6 +13,8 @@ class ErrorCode(StrEnum):
     CADENCE_WEEKDAYS_NOT_ALLOWED = "cadence_weekdays_not_allowed"
     CADENCE_TARGET_INVALID = "cadence_target_invalid"
     HABIT_CREATE_INVALID = "habit_create_invalid"
+    HABIT_IDEMPOTENCY_KEY_INVALID = "habit_idempotency_key_invalid"
+    HABIT_IDEMPOTENCY_CONFLICT = "habit_idempotency_conflict"
     HABIT_NOT_FOUND = "habit_not_found"
     HABIT_FORBIDDEN = "habit_forbidden"
     HABIT_NAME_EMPTY = "habit_name_empty"

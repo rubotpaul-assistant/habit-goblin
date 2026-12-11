@@ -111,6 +111,7 @@ def create_mcp_server(
         days_of_week: list[str] | None = None,
         intention: str | None = None,
         smallest_completion_unit: float = 1.0,
+        idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         """Create a Habit for the authenticated owner."""
         owner_id = _authenticated_owner()
@@ -122,6 +123,7 @@ def create_mcp_server(
                     intention=intention,
                     start_date=start_date,
                     smallest_completion_unit=smallest_completion_unit,
+                    idempotency_key=idempotency_key,
                     cadence=Cadence(
                         target=target,
                         target_unit=target_unit,
@@ -131,6 +133,15 @@ def create_mcp_server(
                 )
             )
         )
+
+    @server.tool(name="habit_list")
+    def list_habits() -> list[dict[str, Any]]:
+        """List every Habit owned by the authenticated owner."""
+        owner_id = _authenticated_owner()
+        return [
+            _as_json(habit)
+            for habit in _domain_call(lambda: service.list_habits(owner_id=owner_id))
+        ]
 
     @server.tool(name="habit_get")
     def get_habit(habit_id: str) -> dict[str, Any]:

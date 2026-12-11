@@ -37,6 +37,54 @@ def test_create_assigns_service_id_and_owner(service: HabitService) -> None:
     assert habit.state is HabitState.ACTIVE
 
 
+def test_create_is_owner_scoped_idempotent_and_listable(service: HabitService) -> None:
+    first = service.create_habit(
+        owner_id="owner-a",
+        name="  Morning walk  ",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=15, target_unit="minutes"),
+        idempotency_key="offline-create-1",
+    )
+    replayed = service.create_habit(
+        owner_id="owner-a",
+        name="Morning walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=15, target_unit="minutes"),
+        idempotency_key="offline-create-1",
+    )
+    other_owner = service.create_habit(
+        owner_id="owner-b",
+        name="Morning walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=15, target_unit="minutes"),
+        idempotency_key="offline-create-1",
+    )
+
+    assert replayed == first
+    assert service.list_habits(owner_id="owner-a") == [first]
+    assert service.list_habits(owner_id="owner-b") == [other_owner]
+
+    with pytest.raises(ConflictError, match="habit_idempotency_conflict"):
+        service.create_habit(
+            owner_id="owner-a",
+            name="Changed payload",
+            start_date=date(2026, 12, 9),
+            cadence=Cadence.daily(target=15, target_unit="minutes"),
+            idempotency_key="offline-create-1",
+        )
+
+
+def test_create_rejects_invalid_idempotency_key(service: HabitService) -> None:
+    with pytest.raises(ValidationError, match="habit_idempotency_key_invalid"):
+        service.create_habit(
+            owner_id="owner-a",
+            name="Walk",
+            start_date=date(2026, 12, 9),
+            cadence=Cadence.daily(target=15, target_unit="minutes"),
+            idempotency_key=" ",
+        )
+
+
 def test_owner_isolation_does_not_expose_habit(service: HabitService) -> None:
     habit = service.create_habit(
         owner_id="owner-a",
