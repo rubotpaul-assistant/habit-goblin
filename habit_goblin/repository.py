@@ -1,0 +1,365 @@
+"""Repository contract with in-memory and service-owned SQLite storage."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from copy import deepcopy
+from datetime import UTC, date, datetime
+from typing import TYPE_CHECKING, Protocol
+
+from habit_goblin.domain import (
+    Cadence,
+    CadenceRevision,
+    Habit,
+    HabitState,
+    LifecycleEvent,
+    Transition,
+)
+from habit_goblin.errors import ConflictError, ErrorCode
+
+if TYPE_CHECKING:
+    from pathlib import Path
+    from types import TracebackType
+
+
+class HabitRepository(Protocol):
+    """Persistence operations required by the application service."""
+
+    def create_habit(self, habit: Habit, revision: CadenceRevision) -> None:
+        """Atomically persist a Habit and its initial cadence revision."""
+        ...
+
+    def get_habit(self, habit_id: str) -> Habit | None:
+        """Load a Habit by its service-owned identifier."""
+        ...
+
+    def save_habit(
+        self,
+        habit: Habit,
+        cadence_revision: CadenceRevision | None = None,
+    ) -> None:
+        """Atomically persist a Habit and optional cadence revision."""
+        ...
+
+    def save_transition(self, habit: Habit, event: LifecycleEvent) -> None:
+        """Atomically persist lifecycle state and its history event."""
+        ...
+
+    def cadence_history(self, habit_id: str) -> list[CadenceRevision]:
+        """Return cadence snapshots in effective order."""
+        ...
+
+    def lifecycle_history(self, habit_id: str) -> list[LifecycleEvent]:
+        """Return lifecycle transitions in occurrence order."""
+        ...
+
+
+class InMemoryHabitRepository:
+    """Isolated repository used by domain tests and local adapters."""
+
+    def __init__(self) -> None:
+        self._habits: dict[str, Habit] = {}
+        self._cadences: dict[str, list[CadenceRevision]] = {}
+        self._events: dict[str, list[LifecycleEvent]] = {}
+
+    def create_habit(self, habit: Habit, revision: CadenceRevision) -> None:
+        self._habits[habit.id] = deepcopy(habit)
+        self._cadences.setdefault(revision.habit_id, []).append(deepcopy(revision))
+
+    def get_habit(self, habit_id: str) -> Habit | None:
+        habit = self._habits.get(habit_id)
+        return deepcopy(habit) if habit is not None else None
+
+    def save_habit(
+        self,
+        habit: Habit,
+        cadence_revision: CadenceRevision | None = None,
+    ) -> None:
+        self._assert_current_version(habit)
+        saved = deepcopy(habit)
+        saved.version += 1
+        if cadence_revision is not None:
+            self._cadences.setdefault(cadence_revision.habit_id, []).append(
+                deepcopy(cadence_revision)
+            )
+        self._habits[habit.id] = saved
+        habit.version = saved.version
+
+    def save_transition(self, habit: Habit, event: LifecycleEvent) -> None:
+        self._assert_current_version(habit)
+        saved = deepcopy(habit)
+        saved.version += 1
+        self._events.setdefault(event.habit_id, []).append(deepcopy(event))
+        self._habits[habit.id] = saved
+        habit.version = saved.version
+
+    def cadence_history(self, habit_id: str) -> list[CadenceRevision]:
+        revisions = self._cadences.get(habit_id, [])
+        return deepcopy(sorted(revisions, key=lambda revision: revision.effective_on))
+
+    def lifecycle_history(self, habit_id: str) -> list[LifecycleEvent]:
+        events = self._events.get(habit_id, [])
+        return deepcopy(sorted(events, key=lambda event: event.occurred_at))
+
+    def _assert_current_version(self, habit: Habit) -> None:
+        stored = self._habits.get(habit.id)
+        if stored is None or stored.version != habit.version:
+            raise ConflictError(ErrorCode.HABIT_CONCURRENT_UPDATE)
+
+
+_SCHEMA = """
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS habits (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    intention TEXT,
+    start_date TEXT NOT NULL,
+    end_date TEXT,
+    review_date TEXT,
+    smallest_completion_unit REAL NOT NULL,
+    state TEXT NOT NULL,
+    paused_at TEXT,
+    archived_at TEXT,
+    cadence_json TEXT NOT NULL,
+    integration_metadata_json TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS cadence_revisions (
+    habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    effective_on TEXT NOT NULL,
+    cadence_json TEXT NOT NULL,
+    PRIMARY KEY (habit_id, effective_on)
+);
+
+CREATE TABLE IF NOT EXISTS lifecycle_events (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    transition TEXT NOT NULL,
+    occurred_at TEXT NOT NULL
+);
+"""
+
+
+def _cadence_json(cadence: Cadence) -> str:
+    return json.dumps(
+        {
+            "target": cadence.target,
+            "target_unit": cadence.target_unit,
+            "frequency_unit": cadence.frequency_unit,
+            "days_of_week": cadence.days_of_week,
+        },
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+
+
+def _cadence_from_json(payload: str) -> Cadence:
+    value = json.loads(payload)
+    return Cadence(
+        target=float(value["target"]),
+        target_unit=str(value["target_unit"]),
+        frequency_unit=str(value["frequency_unit"]),
+        days_of_week=tuple(value["days_of_week"]),
+    )
+
+
+def _optional_date(value: str | None) -> date | None:
+    return date.fromisoformat(value) if value is not None else None
+
+
+def _optional_datetime(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value is not None else None
+
+
+class SqliteHabitRepository:
+    """Durable SQLite repository owned exclusively by Habit Goblin."""
+
+    def __init__(self, database: str | Path) -> None:
+        self._connection = sqlite3.connect(database)
+        self._connection.row_factory = sqlite3.Row
+        self._connection.executescript(_SCHEMA)
+
+    def close(self) -> None:
+        """Close the underlying database connection."""
+        self._connection.close()
+
+    def __enter__(self) -> SqliteHabitRepository:
+        return self
+
+    def __exit__(
+        self,
+        _error_type: type[BaseException] | None,
+        _error: BaseException | None,
+        _traceback: TracebackType | None,
+    ) -> None:
+        self.close()
+
+    def create_habit(self, habit: Habit, revision: CadenceRevision) -> None:
+        with self._connection:
+            self._insert_habit(habit)
+            self._insert_cadence_revision(revision)
+
+    def _insert_habit(self, habit: Habit) -> None:
+        self._connection.execute(
+            """
+            INSERT INTO habits (
+                id, owner_id, name, intention, start_date, end_date, review_date,
+                smallest_completion_unit, state, paused_at, archived_at,
+                cadence_json, integration_metadata_json, version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            self._habit_values(habit),
+        )
+
+    def get_habit(self, habit_id: str) -> Habit | None:
+        row = self._connection.execute(
+            "SELECT * FROM habits WHERE id = ?", (habit_id,)
+        ).fetchone()
+        return self._habit_from_row(row) if row is not None else None
+
+    def save_habit(
+        self,
+        habit: Habit,
+        cadence_revision: CadenceRevision | None = None,
+    ) -> None:
+        with self._connection:
+            next_version = self._update_habit(habit)
+            if cadence_revision is not None:
+                self._insert_cadence_revision(cadence_revision)
+        habit.version = next_version
+
+    def _update_habit(self, habit: Habit) -> int:
+        values = self._habit_values(habit)
+        result = self._connection.execute(
+            """
+            UPDATE habits SET
+                owner_id = ?, name = ?, intention = ?, start_date = ?,
+                end_date = ?, review_date = ?, smallest_completion_unit = ?,
+                state = ?, paused_at = ?, archived_at = ?, cadence_json = ?,
+                integration_metadata_json = ?, version = version + 1
+            WHERE id = ? AND version = ?
+            """,
+            (*values[1:-1], values[0], values[-1]),
+        )
+        if result.rowcount != 1:
+            raise ConflictError(ErrorCode.HABIT_CONCURRENT_UPDATE)
+        return habit.version + 1
+
+    def _insert_cadence_revision(self, revision: CadenceRevision) -> None:
+        self._connection.execute(
+            """
+            INSERT INTO cadence_revisions (habit_id, effective_on, cadence_json)
+            VALUES (?, ?, ?)
+            """,
+            (
+                revision.habit_id,
+                revision.effective_on.isoformat(),
+                _cadence_json(revision.cadence),
+            ),
+        )
+
+    def save_transition(self, habit: Habit, event: LifecycleEvent) -> None:
+        with self._connection:
+            next_version = self._update_habit(habit)
+            self._insert_lifecycle_event(event)
+        habit.version = next_version
+
+    def cadence_history(self, habit_id: str) -> list[CadenceRevision]:
+        rows = self._connection.execute(
+            """
+            SELECT effective_on, cadence_json
+            FROM cadence_revisions
+            WHERE habit_id = ?
+            ORDER BY effective_on
+            """,
+            (habit_id,),
+        ).fetchall()
+        return [
+            CadenceRevision(
+                habit_id=habit_id,
+                effective_on=date.fromisoformat(row["effective_on"]),
+                cadence=_cadence_from_json(row["cadence_json"]),
+            )
+            for row in rows
+        ]
+
+    def _insert_lifecycle_event(self, event: LifecycleEvent) -> None:
+        self._connection.execute(
+            """
+            INSERT INTO lifecycle_events (id, habit_id, transition, occurred_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                event.id,
+                event.habit_id,
+                event.transition.value,
+                event.occurred_at.astimezone(UTC).isoformat(),
+            ),
+        )
+
+    def lifecycle_history(self, habit_id: str) -> list[LifecycleEvent]:
+        rows = self._connection.execute(
+            """
+            SELECT id, transition, occurred_at
+            FROM lifecycle_events
+            WHERE habit_id = ?
+            ORDER BY occurred_at, sequence
+            """,
+            (habit_id,),
+        ).fetchall()
+        events = [
+            LifecycleEvent(
+                id=row["id"],
+                habit_id=habit_id,
+                transition=Transition(row["transition"]),
+                occurred_at=datetime.fromisoformat(row["occurred_at"]),
+            )
+            for row in rows
+        ]
+        return events
+
+    @staticmethod
+    def _habit_values(habit: Habit) -> tuple[object, ...]:
+        return (
+            habit.id,
+            habit.owner_id,
+            habit.name,
+            habit.intention,
+            habit.start_date.isoformat(),
+            habit.end_date.isoformat() if habit.end_date is not None else None,
+            habit.review_date.isoformat() if habit.review_date is not None else None,
+            habit.smallest_completion_unit,
+            habit.state.value,
+            habit.paused_at.isoformat() if habit.paused_at is not None else None,
+            habit.archived_at.isoformat() if habit.archived_at is not None else None,
+            _cadence_json(habit.cadence),
+            json.dumps(habit.integration_metadata, sort_keys=True),
+            habit.version,
+        )
+
+    @staticmethod
+    def _habit_from_row(row: sqlite3.Row) -> Habit:
+        metadata = json.loads(row["integration_metadata_json"])
+        return Habit(
+            id=row["id"],
+            owner_id=row["owner_id"],
+            name=row["name"],
+            intention=row["intention"],
+            start_date=date.fromisoformat(row["start_date"]),
+            end_date=_optional_date(row["end_date"]),
+            review_date=_optional_date(row["review_date"]),
+            smallest_completion_unit=float(row["smallest_completion_unit"]),
+            state=HabitState(row["state"]),
+            paused_at=_optional_datetime(row["paused_at"]),
+            archived_at=_optional_datetime(row["archived_at"]),
+            cadence=_cadence_from_json(row["cadence_json"]),
+            integration_metadata={
+                str(key): str(value) for key, value in metadata.items()
+            },
+            version=int(row["version"]),
+        )

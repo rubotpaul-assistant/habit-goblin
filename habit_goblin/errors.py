@@ -1,0 +1,47 @@
+"""Domain errors shared by HTTP, MCP, and worker adapters."""
+
+from enum import StrEnum
+
+
+class ErrorCode(StrEnum):
+    """Stable machine-readable codes exposed by every transport."""
+
+    CADENCE_TARGET_UNIT_REQUIRED = "cadence_target_unit_required"
+    CADENCE_FREQUENCY_UNIT_INVALID = "cadence_frequency_unit_invalid"
+    CADENCE_WEEKDAYS_INVALID = "cadence_weekdays_invalid"
+    CADENCE_WEEKDAYS_REQUIRED = "cadence_weekdays_required"
+    CADENCE_WEEKDAYS_NOT_ALLOWED = "cadence_weekdays_not_allowed"
+    CADENCE_TARGET_INVALID = "cadence_target_invalid"
+    HABIT_CREATE_INVALID = "habit_create_invalid"
+    HABIT_NOT_FOUND = "habit_not_found"
+    HABIT_FORBIDDEN = "habit_forbidden"
+    HABIT_NAME_EMPTY = "habit_name_empty"
+    HABIT_END_BEFORE_START = "habit_end_before_start"
+    ARCHIVED_HABIT_CANNOT_PAUSE = "archived_habit_cannot_pause"
+    ARCHIVED_HABIT_CANNOT_RESUME = "archived_habit_cannot_resume"
+    CADENCE_PATCH_INCOMPLETE = "cadence_patch_incomplete"
+    CADENCE_REVISION_NOT_FUTURE = "cadence_revision_not_future"
+    CADENCE_REVISION_CONFLICT = "cadence_revision_conflict"
+    SMALLEST_UNIT_INVALID = "smallest_unit_invalid"
+    HABIT_CONCURRENT_UPDATE = "habit_concurrent_update"
+    LIFECYCLE_TIMESTAMP_INVALID = "lifecycle_timestamp_invalid"
+
+
+class HabitGoblinError(Exception):
+    """Base class for expected application failures."""
+
+
+class ValidationError(HabitGoblinError):
+    """The requested state would violate a domain invariant."""
+
+
+class NotFoundError(HabitGoblinError):
+    """The requested Habit identifier does not exist."""
+
+
+class ForbiddenError(HabitGoblinError):
+    """The authenticated owner does not own the requested Habit."""
+
+
+class ConflictError(HabitGoblinError):
+    """The requested transition conflicts with current state."""
