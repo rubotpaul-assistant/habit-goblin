@@ -50,6 +50,15 @@ The ASGI factory is
 `/health`; readiness, including a database query, is available at
 `/health/ready`.
 
+Authenticated callers can evaluate their Habits with
+`GET /v1/habits/today?timezone=America/Los_Angeles`. The caller must provide a
+case-sensitive IANA timezone; the service derives the local date from its UTC
+clock without using the host timezone. A validated `local_date=YYYY-MM-DD`
+override supports deterministic historical evaluation. Each result includes
+the effective cadence, a stable due-rule code and explanation, and only the
+explicit observations whose effective instants fall on that local date. The
+service never fabricates a miss for an absent observation.
+
 ## Development
 
 ### Running Quality Checks

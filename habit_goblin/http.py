@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime
 from http import HTTPStatus
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -120,6 +120,14 @@ class EventDeleteInput(BaseModel):
     expected_version: int = Field(ge=0)
 
 
+class TodayQuery(BaseModel):
+    """Trusted calendar context for owner-scoped due evaluation."""
+
+    model_config = ConfigDict(extra="forbid")
+    timezone: str = Field(min_length=1, max_length=100)
+    local_date: date | None = None
+
+
 def _status_for(error: HabitGoblinError) -> HTTPStatus:
     if isinstance(error, NotFoundError):
         return HTTPStatus.NOT_FOUND
@@ -214,6 +222,19 @@ def create_app(
             cadence=payload.cadence.to_domain(),
         )
         return _as_json(habit)
+
+    @app.get("/v1/habits/today")
+    def today(
+        query: Annotated[TodayQuery, Query()],
+        owner_id: Annotated[str, owner],
+    ) -> dict[str, Any]:
+        return _as_json(
+            service.today(
+                owner_id=owner_id,
+                timezone=query.timezone,
+                local_date=query.local_date,
+            )
+        )
 
     @app.get("/v1/habits/{habit_id}")
     def get_habit(habit_id: str, owner_id: Annotated[str, owner]) -> dict[str, Any]:
