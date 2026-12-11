@@ -10,6 +10,7 @@ import pytest
 from habit_goblin.domain import (
     Cadence,
     EventKind,
+    EventPatch,
     HabitPatch,
     HabitState,
     LifecycleEvent,
@@ -101,6 +102,77 @@ def test_event_ledger_survives_repository_restart(tmp_path: Path) -> None:
     assert events == [created]
     assert events[0].occurred_at == datetime(2026, 12, 9, 16, tzinfo=UTC)
     assert events[0].created_at == created_at
+
+
+def test_event_correction_and_deletion_are_durable_and_erase_notes(
+    tmp_path: Path,
+) -> None:
+    """Persist corrections and remove sensitive note bytes on clear/delete."""
+    database = tmp_path / "habit-goblin.sqlite3"
+    first_note = "sensitive-note-to-clear-7f3c"
+    second_note = "sensitive-note-to-delete-2a9d"
+    with SqliteHabitRepository(database) as repository:
+        service = HabitService(repository)
+        habit = service.create_habit(
+            owner_id="owner-a",
+            name="Walk",
+            start_date=date(2026, 12, 9),
+            cadence=Cadence.daily(target=10, target_unit="minutes"),
+        )
+        corrected = service.create_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            kind=EventKind.PARTIAL,
+            occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+            created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
+            note=first_note,
+        )
+        deleted = service.create_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            kind=EventKind.SKIP,
+            occurred_at=datetime(2026, 12, 10, 18, tzinfo=UTC),
+            created_at=datetime(2026, 12, 10, 21, tzinfo=UTC),
+            note=second_note,
+        )
+        corrected = service.update_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            event_id=corrected.id,
+            expected_version=0,
+            patch=EventPatch(note=None),
+        )
+        with pytest.raises(ConflictError, match="event_concurrent_update"):
+            service.update_event(
+                owner_id="owner-a",
+                habit_id=habit.id,
+                event_id=corrected.id,
+                expected_version=0,
+                patch=EventPatch(note="Stale note"),
+            )
+        with pytest.raises(ConflictError, match="event_concurrent_update"):
+            service.delete_event(
+                owner_id="owner-a",
+                habit_id=habit.id,
+                event_id=corrected.id,
+                expected_version=0,
+            )
+        service.delete_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            event_id=deleted.id,
+            expected_version=0,
+        )
+
+    with SqliteHabitRepository(database) as restarted_repository:
+        restarted = HabitService(restarted_repository)
+        assert restarted.list_events(owner_id="owner-a", habit_id=habit.id) == [
+            corrected
+        ]
+
+    database_bytes = database.read_bytes()
+    assert first_note.encode() not in database_bytes
+    assert second_note.encode() not in database_bytes
 
 
 def test_schema_initialization_is_idempotent(tmp_path: Path) -> None:

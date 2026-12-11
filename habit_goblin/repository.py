@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from threading import RLock
 from typing import TYPE_CHECKING, Protocol
@@ -63,6 +64,18 @@ class HabitRepository(Protocol):
 
     def list_events(self, habit_id: str) -> list[HabitEvent]:
         """Return observations in effective-time order."""
+        ...
+
+    def get_event(self, event_id: str) -> HabitEvent | None:
+        """Load one observation by its service-owned identifier."""
+        ...
+
+    def save_event(self, event: HabitEvent, *, expected_version: int) -> HabitEvent:
+        """Persist a correction using optimistic concurrency."""
+        ...
+
+    def delete_event(self, event_id: str, *, expected_version: int) -> None:
+        """Delete an observation using optimistic concurrency."""
         ...
 
 
@@ -126,6 +139,36 @@ class InMemoryHabitRepository:
             )
         )
 
+    def get_event(self, event_id: str) -> HabitEvent | None:
+        for events in self._habit_events.values():
+            for event in events:
+                if event.id == event_id:
+                    return deepcopy(event)
+        return None
+
+    def save_event(self, event: HabitEvent, *, expected_version: int) -> HabitEvent:
+        events = self._habit_events.get(event.habit_id, [])
+        for index, stored in enumerate(events):
+            if stored.id != event.id:
+                continue
+            if stored.version != expected_version:
+                raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
+            saved = replace(event, version=expected_version + 1)
+            events[index] = deepcopy(saved)
+            return saved
+        raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
+
+    def delete_event(self, event_id: str, *, expected_version: int) -> None:
+        for events in self._habit_events.values():
+            for index, stored in enumerate(events):
+                if stored.id != event_id:
+                    continue
+                if stored.version != expected_version:
+                    raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
+                del events[index]
+                return
+        raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
+
     def _assert_current_version(self, habit: Habit) -> None:
         stored = self._habits.get(habit.id)
         if stored is None or stored.version != habit.version:
@@ -134,6 +177,7 @@ class InMemoryHabitRepository:
 
 _SCHEMA = """
 PRAGMA foreign_keys = ON;
+PRAGMA secure_delete = ON;
 
 CREATE TABLE IF NOT EXISTS habits (
     id TEXT PRIMARY KEY,
@@ -416,6 +460,54 @@ class SqliteHabitRepository:
                 (habit_id,),
             ).fetchall()
         return [self._event_from_row(row=row, habit_id=habit_id) for row in rows]
+
+    def get_event(self, event_id: str) -> HabitEvent | None:
+        with self._lock:
+            row = self._connection.execute(
+                """
+                SELECT id, owner_id, habit_id, kind, occurred_at, created_at,
+                       quantity, unit, note, version
+                FROM habit_events
+                WHERE id = ?
+                """,
+                (event_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return self._event_from_row(row=row, habit_id=row["habit_id"])
+
+    def save_event(self, event: HabitEvent, *, expected_version: int) -> HabitEvent:
+        with self._lock, self._connection:
+            result = self._connection.execute(
+                """
+                UPDATE habit_events SET
+                    kind = ?, occurred_at = ?, quantity = ?, unit = ?, note = ?,
+                    version = version + 1
+                WHERE id = ? AND habit_id = ? AND version = ?
+                """,
+                (
+                    event.kind.value,
+                    event.occurred_at.isoformat(),
+                    event.quantity,
+                    event.unit,
+                    event.note,
+                    event.id,
+                    event.habit_id,
+                    expected_version,
+                ),
+            )
+            if result.rowcount != 1:
+                raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
+        return replace(event, version=expected_version + 1)
+
+    def delete_event(self, event_id: str, *, expected_version: int) -> None:
+        with self._lock, self._connection:
+            result = self._connection.execute(
+                "DELETE FROM habit_events WHERE id = ? AND version = ?",
+                (event_id, expected_version),
+            )
+            if result.rowcount != 1:
+                raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
 
     @staticmethod
     def _event_from_row(*, row: sqlite3.Row, habit_id: str) -> HabitEvent:

@@ -5,7 +5,12 @@ from datetime import UTC, date, datetime, timedelta, timezone
 import pytest
 
 from habit_goblin.domain import Cadence, EventKind, EventPatch, HabitEvent, UnsetType
-from habit_goblin.errors import ForbiddenError, ValidationError
+from habit_goblin.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationError,
+)
 from habit_goblin.repository import InMemoryHabitRepository
 from habit_goblin.service import HabitService
 
@@ -165,3 +170,127 @@ def test_service_creates_and_lists_events_in_effective_order() -> None:
     ]
     with pytest.raises(ForbiddenError, match="habit_forbidden"):
         service.list_events(owner_id="owner-b", habit_id=habit.id)
+
+
+def test_service_corrects_event_without_rewriting_creation_time() -> None:
+    """Correct mutable observation facts while preserving audit identity."""
+    service = HabitService(InMemoryHabitRepository())
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+    created_at = datetime(2026, 12, 10, 20, tzinfo=UTC)
+    created = service.create_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        kind=EventKind.PARTIAL,
+        occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+        created_at=created_at,
+        quantity=5,
+        unit="minutes",
+        note="Sensitive first note",
+    )
+
+    with pytest.raises(ForbiddenError, match="habit_forbidden"):
+        service.update_event(
+            owner_id="owner-b",
+            habit_id=habit.id,
+            event_id=created.id,
+            expected_version=0,
+            patch=EventPatch(note="Cross-owner overwrite"),
+        )
+
+    corrected = service.update_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        event_id=created.id,
+        expected_version=0,
+        patch=EventPatch(
+            kind=EventKind.COMPLETION,
+            occurred_at=datetime(2026, 12, 9, 19, tzinfo=UTC),
+            quantity=10,
+            note=None,
+        ),
+    )
+
+    assert corrected.id == created.id
+    assert corrected.created_at == created_at
+    assert corrected.kind is EventKind.COMPLETION
+    assert corrected.quantity == 10
+    assert corrected.unit == "minutes"
+    assert corrected.note is None
+    assert corrected.version == 1
+    assert service.list_events(owner_id="owner-a", habit_id=habit.id) == [corrected]
+
+
+def test_event_correction_rejects_stale_version_atomically() -> None:
+    """Prevent one correction from silently overwriting another."""
+    service = HabitService(InMemoryHabitRepository())
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+    created = service.create_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        kind=EventKind.PARTIAL,
+        occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+        created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
+    )
+    current = service.update_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        event_id=created.id,
+        expected_version=0,
+        patch=EventPatch(note="Current note"),
+    )
+
+    with pytest.raises(ConflictError, match="event_concurrent_update"):
+        service.update_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            event_id=created.id,
+            expected_version=0,
+            patch=EventPatch(note="Stale note"),
+        )
+
+    assert service.list_events(owner_id="owner-a", habit_id=habit.id) == [current]
+
+
+def test_service_deletes_only_an_owned_event_at_the_expected_version() -> None:
+    """Delete a real observation without fabricating replacement history."""
+    service = HabitService(InMemoryHabitRepository())
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+    created = service.create_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        kind=EventKind.SKIP,
+        occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+        created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
+        note="Sensitive delete note",
+    )
+
+    service.delete_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        event_id=created.id,
+        expected_version=0,
+    )
+
+    assert not service.list_events(owner_id="owner-a", habit_id=habit.id)
+    with pytest.raises(NotFoundError, match="event_not_found"):
+        service.delete_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            event_id=created.id,
+            expected_version=0,
+        )

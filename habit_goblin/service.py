@@ -10,6 +10,7 @@ from habit_goblin.domain import (
     Cadence,
     CadenceRevision,
     EventKind,
+    EventPatch,
     Habit,
     HabitEvent,
     HabitPatch,
@@ -215,6 +216,75 @@ class HabitService:
         """Return effective-time observations for an owned Habit."""
         self.get_habit(owner_id=owner_id, habit_id=habit_id)
         return self._repository.list_events(habit_id)
+
+    def update_event(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        event_id: str,
+        expected_version: int,
+        patch: EventPatch,
+    ) -> HabitEvent:
+        """Correct mutable observation facts without rewriting creation time."""
+        event = self._owned_event(
+            owner_id=owner_id,
+            habit_id=habit_id,
+            event_id=event_id,
+        )
+        corrected = HabitEvent(
+            id=event.id,
+            owner_id=event.owner_id,
+            habit_id=event.habit_id,
+            kind=event.kind if isinstance(patch.kind, UnsetType) else patch.kind,
+            occurred_at=(
+                event.occurred_at
+                if isinstance(patch.occurred_at, UnsetType)
+                else patch.occurred_at
+            ),
+            created_at=event.created_at,
+            quantity=(
+                event.quantity
+                if isinstance(patch.quantity, UnsetType)
+                else patch.quantity
+            ),
+            unit=event.unit if isinstance(patch.unit, UnsetType) else patch.unit,
+            note=event.note if isinstance(patch.note, UnsetType) else patch.note,
+            version=event.version,
+        )
+        return self._repository.save_event(
+            corrected,
+            expected_version=expected_version,
+        )
+
+    def delete_event(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        event_id: str,
+        expected_version: int,
+    ) -> None:
+        """Delete an owned observation without fabricating replacement history."""
+        self._owned_event(
+            owner_id=owner_id,
+            habit_id=habit_id,
+            event_id=event_id,
+        )
+        self._repository.delete_event(event_id, expected_version=expected_version)
+
+    def _owned_event(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        event_id: str,
+    ) -> HabitEvent:
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        event = self._repository.get_event(event_id)
+        if event is None or event.owner_id != owner_id or event.habit_id != habit_id:
+            raise NotFoundError(ErrorCode.EVENT_NOT_FOUND)
+        return event
 
     def _build_cadence_revision(
         self, *, habit: Habit, patch: HabitPatch, today: date

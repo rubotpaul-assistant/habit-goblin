@@ -28,6 +28,8 @@ class ErrorCode(StrEnum):
     EVENT_TIMESTAMP_INVALID = "event_timestamp_invalid"
     EVENT_QUANTITY_INVALID = "event_quantity_invalid"
     EVENT_MEASUREMENT_INVALID = "event_measurement_invalid"
+    EVENT_NOT_FOUND = "event_not_found"
+    EVENT_CONCURRENT_UPDATE = "event_concurrent_update"
 
 
 class HabitGoblinError(Exception):
