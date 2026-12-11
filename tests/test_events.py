@@ -4,7 +4,16 @@ from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 
-from habit_goblin.domain import Cadence, EventKind, EventPatch, HabitEvent, UnsetType
+from habit_goblin.domain import (
+    Cadence,
+    EventDeletionReceipt,
+    EventKind,
+    EventOperation,
+    EventPatch,
+    HabitEvent,
+    IdempotencyRequest,
+    UnsetType,
+)
 from habit_goblin.errors import (
     ConflictError,
     ForbiddenError,
@@ -13,6 +22,57 @@ from habit_goblin.errors import (
 )
 from habit_goblin.repository import InMemoryHabitRepository
 from habit_goblin.service import HabitService
+
+
+class _StaleEventReadRepository(InMemoryHabitRepository):
+    """Serve one stale snapshot to reproduce a queued correction race."""
+
+    stale_event: HabitEvent | None = None
+
+    def get_event(self, event_id: str) -> HabitEvent | None:
+        if self.stale_event is not None and self.stale_event.id == event_id:
+            stale = self.stale_event
+            self.stale_event = None
+            return stale
+        return super().get_event(event_id)
+
+
+class _DeleteRaceRepository(InMemoryHabitRepository):
+    """Commit an identical delete between replay and ownership checks."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._race_event_id: str | None = None
+        self._race_expected_version = 0
+        self._race_request: IdempotencyRequest | None = None
+
+    def arm_delete_race(self, event_id: str, *, expected_version: int) -> None:
+        self._race_event_id = event_id
+        self._race_expected_version = expected_version
+
+    def replay_event_mutation(
+        self, request: IdempotencyRequest
+    ) -> HabitEvent | EventDeletionReceipt | None:
+        if (
+            self._race_event_id is not None
+            and request.operation is EventOperation.DELETE
+            and self._race_request is None
+        ):
+            self._race_request = request
+        return super().replay_event_mutation(request)
+
+    def get_event(self, event_id: str) -> HabitEvent | None:
+        if event_id == self._race_event_id and self._race_request is not None:
+            race_request = self._race_request
+            self._race_event_id = None
+            self._race_request = None
+            super().delete_event(
+                event_id,
+                expected_version=self._race_expected_version,
+                idempotency=race_request,
+            )
+            return None
+        return super().get_event(event_id)
 
 
 @pytest.mark.parametrize(
@@ -269,6 +329,48 @@ def test_event_correction_rejects_stale_version_atomically() -> None:
     assert service.list_events(owner_id="owner-a", habit_id=habit.id) == [current]
 
 
+def test_event_correction_rejects_a_snapshot_older_than_expected_version() -> None:
+    """Never build a queued correction from fields loaded before its version."""
+    repository = _StaleEventReadRepository()
+    service = HabitService(repository)
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+    created = service.create_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        kind=EventKind.PARTIAL,
+        occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+        created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
+        note="Original note",
+        idempotency_key="create-queued-correction",
+    )
+    current = service.update_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        event_id=created.id,
+        expected_version=0,
+        patch=EventPatch(note="Current note"),
+        idempotency_key="first-queued-correction",
+    )
+    repository.stale_event = created
+
+    with pytest.raises(ConflictError, match="event_concurrent_update"):
+        service.update_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            event_id=created.id,
+            expected_version=1,
+            patch=EventPatch(kind=EventKind.COMPLETION),
+            idempotency_key="second-queued-correction",
+        )
+
+    assert repository.get_event(created.id) == current
+
+
 def test_service_deletes_only_an_owned_event_at_the_expected_version() -> None:
     """Delete a real observation without fabricating replacement history."""
     service = HabitService(InMemoryHabitRepository())
@@ -415,6 +517,38 @@ def test_event_delete_idempotency_replays_durable_deletion_receipt() -> None:
             expected_version=99,
             idempotency_key="delete-skip",
         )
+
+
+def test_event_delete_replays_when_an_identical_request_wins_the_race() -> None:
+    """Recover the receipt if deletion lands during the ownership check."""
+    repository = _DeleteRaceRepository()
+    service = HabitService(repository)
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+    created = service.create_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        kind=EventKind.SKIP,
+        occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+        created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
+        idempotency_key="create-delete-race",
+    )
+    repository.arm_delete_race(created.id, expected_version=0)
+
+    replayed = service.delete_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        event_id=created.id,
+        expected_version=0,
+        idempotency_key="delete-race",
+    )
+
+    assert replayed == EventDeletionReceipt(event_id=created.id, replayed=True)
+    assert not service.list_events(owner_id="owner-a", habit_id=habit.id)
 
 
 def test_event_mutation_requires_a_bounded_idempotency_key() -> None:

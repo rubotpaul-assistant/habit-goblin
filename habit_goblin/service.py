@@ -262,6 +262,8 @@ class HabitService:
             habit_id=habit_id,
             event_id=event_id,
         )
+        if event.version != expected_version:
+            raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
         corrected = HabitEvent(
             id=event.id,
             owner_id=event.owner_id,
@@ -313,11 +315,17 @@ class HabitService:
         replayed = self._repository.replay_event_mutation(request)
         if isinstance(replayed, EventDeletionReceipt):
             return replayed
-        self._owned_event(
-            owner_id=owner_id,
-            habit_id=habit_id,
-            event_id=event_id,
-        )
+        try:
+            self._owned_event(
+                owner_id=owner_id,
+                habit_id=habit_id,
+                event_id=event_id,
+            )
+        except NotFoundError:
+            replayed = self._repository.replay_event_mutation(request)
+            if isinstance(replayed, EventDeletionReceipt):
+                return replayed
+            raise
         return self._repository.delete_event(
             event_id,
             expected_version=expected_version,
