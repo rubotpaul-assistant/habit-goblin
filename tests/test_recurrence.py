@@ -99,6 +99,32 @@ def test_weekly_and_date_boundaries_have_stable_rules() -> None:
     assert after.habits[0].rule is DueRule.AFTER_END
 
 
+def test_weekly_evaluation_is_independent_of_locale_formatting() -> None:
+    class LocalizedDate(date):
+        def strftime(self, date_format: str) -> str:
+            return "ven."
+
+    service = _service(datetime(2026, 12, 11, 20, tzinfo=UTC))
+    service.create_habit(
+        owner_id="owner-a",
+        name="Strength",
+        start_date=date(2026, 12, 1),
+        cadence=Cadence.weekly(
+            target=1,
+            target_unit="session",
+            days_of_week=("Fri",),
+        ),
+    )
+
+    result = service.today(
+        owner_id="owner-a",
+        timezone="UTC",
+        local_date=LocalizedDate(2026, 12, 11),
+    )
+
+    assert result.habits[0].rule is DueRule.WEEKLY_WEEKDAY
+
+
 def test_effective_cadence_preserves_each_dates_meaning() -> None:
     service = _service(datetime(2026, 12, 12, 20, tzinfo=UTC))
     habit_id = _daily(service)
@@ -243,6 +269,8 @@ def test_today_is_owner_scoped_and_rejects_invalid_calendar_context() -> None:
     assert result.habits[0].habit.owner_id == "owner-a"
     with pytest.raises(ValidationError, match="timezone_invalid"):
         service.today(owner_id="owner-a", timezone="UTC+02:00")
+    with pytest.raises(ValidationError, match="timezone_invalid"):
+        service.today(owner_id="owner-a", timezone="localtime")
 
 
 def test_today_rejects_a_naive_injected_clock() -> None:

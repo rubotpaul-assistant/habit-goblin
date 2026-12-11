@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from habit_goblin.domain import (
+    WEEKDAYS,
     Cadence,
     CadenceRevision,
     DueRule,
@@ -33,6 +34,8 @@ _EXPLANATIONS = {
     DueRule.PAUSED: "Habit was paused at the evaluation cutoff",
     DueRule.ARCHIVED: "Habit was archived at the evaluation cutoff",
 }
+
+_HOST_DEPENDENT_TIMEZONES = frozenset({"localtime", "posixrules"})
 
 
 def _system_clock() -> datetime:
@@ -86,7 +89,11 @@ class RecurrenceService:
 
     @staticmethod
     def _validated_zone(name: str) -> ZoneInfo:
-        if name not in available_timezones():
+        if (
+            name in _HOST_DEPENDENT_TIMEZONES
+            or name.startswith(("posix/", "right/"))
+            or name not in available_timezones()
+        ):
             raise ValidationError(ErrorCode.TIMEZONE_INVALID)
         try:
             return ZoneInfo(name)
@@ -189,7 +196,7 @@ class RecurrenceService:
             return DueRule.PAUSED
         if cadence.frequency_unit == "per_day":
             return DueRule.DAILY
-        weekday = local_date.strftime("%a")
+        weekday = WEEKDAYS[local_date.weekday()]
         if weekday in cadence.days_of_week:
             return DueRule.WEEKLY_WEEKDAY
         return DueRule.WEEKLY_OFF_DAY
