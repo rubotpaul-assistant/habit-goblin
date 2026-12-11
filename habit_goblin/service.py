@@ -25,6 +25,7 @@ from habit_goblin.domain import (
     HabitState,
     IdempotencyRequest,
     LifecycleEvent,
+    OwnerErasureReceipt,
     Reminder,
     ReminderDeletionReceipt,
     ReminderDispatchEvaluation,
@@ -140,6 +141,10 @@ class HabitService:
     def list_habits(self, *, owner_id: str) -> list[Habit]:
         """List every Habit belonging to one authenticated owner."""
         return self._repository.list_habits(owner_id)
+
+    def erase_owner_data(self, *, owner_id: str) -> OwnerErasureReceipt:
+        """Erase the authenticated owner's complete authoritative data graph."""
+        return self._repository.erase_owner_data(owner_id)
 
     @staticmethod
     def _habit_create_idempotency_request(

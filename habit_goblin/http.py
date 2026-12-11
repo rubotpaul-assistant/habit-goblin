@@ -318,6 +318,11 @@ def create_app(
     def list_habits(owner_id: Annotated[str, owner]) -> list[dict[str, Any]]:
         return [_as_json(habit) for habit in service.list_habits(owner_id=owner_id)]
 
+    @app.delete("/v1/account")
+    def erase_owner_data(owner_id: Annotated[str, owner]) -> dict[str, Any]:
+        """Erase every authoritative record belonging to the token subject."""
+        return _as_json(service.erase_owner_data(owner_id=owner_id))
+
     @app.get("/v1/habits/today")
     def today(
         query: Annotated[TodayQuery, Query()],

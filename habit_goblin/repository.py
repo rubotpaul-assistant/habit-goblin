@@ -23,6 +23,7 @@ from habit_goblin.domain import (
     HabitState,
     IdempotencyRequest,
     LifecycleEvent,
+    OwnerErasureReceipt,
     Reminder,
     ReminderDeletionReceipt,
     ReminderIdempotencyRequest,
@@ -63,6 +64,10 @@ class HabitRepository(Protocol):
 
     def list_habits(self, owner_id: str) -> list[Habit]:
         """Return every Habit belonging to one authenticated owner."""
+        ...
+
+    def erase_owner_data(self, owner_id: str) -> OwnerErasureReceipt:
+        """Atomically erase every domain row and receipt owned by one subject."""
         ...
 
     def save_habit(
@@ -305,28 +310,88 @@ class InMemoryHabitRepository:
             )
         )
 
+    def erase_owner_data(self, owner_id: str) -> OwnerErasureReceipt:
+        """Erase one owner's complete in-memory graph and retry receipts."""
+        with self._lock:
+            habit_ids = {
+                habit.id
+                for habit in self._habits.values()
+                if habit.owner_id == owner_id
+            }
+            rows_erased = self._count_owner_domain_rows(habit_ids)
+            rows_erased += self._count_owner_receipts(owner_id)
+            self._erase_owner_habits(habit_ids)
+            self._erase_habit_create_receipts(owner_id)
+            self._erase_event_receipts(owner_id)
+            self._erase_review_receipts(owner_id)
+            self._erase_reminder_receipts(owner_id)
+            return OwnerErasureReceipt(rows_erased=rows_erased)
+
+    def _count_owner_domain_rows(self, habit_ids: set[str]) -> int:
+        rows = len(habit_ids)
+        rows += sum(len(self._cadences.get(habit_id, [])) for habit_id in habit_ids)
+        rows += sum(len(self._events.get(habit_id, [])) for habit_id in habit_ids)
+        rows += sum(len(self._habit_events.get(habit_id, [])) for habit_id in habit_ids)
+        rows += sum(len(self._reviews.get(habit_id, [])) for habit_id in habit_ids)
+        rows += sum(len(self._reminders.get(habit_id, [])) for habit_id in habit_ids)
+        return rows
+
+    def _count_owner_receipts(self, owner_id: str) -> int:
+        rows = sum(1 for key in self._habit_create_receipts if key[0] == owner_id)
+        rows += sum(1 for key in self._idempotency_receipts if key[0] == owner_id)
+        rows += sum(1 for key in self._review_receipts if key[0] == owner_id)
+        rows += sum(1 for key in self._reminder_receipts if key[0] == owner_id)
+        return rows
+
+    def _erase_owner_habits(self, habit_ids: set[str]) -> None:
+        for habit_id in habit_ids:
+            self._habits.pop(habit_id, None)
+            self._cadences.pop(habit_id, None)
+            self._events.pop(habit_id, None)
+            self._habit_events.pop(habit_id, None)
+            self._reviews.pop(habit_id, None)
+            self._reminders.pop(habit_id, None)
+
+    def _erase_habit_create_receipts(self, owner_id: str) -> None:
+        for key in [key for key in self._habit_create_receipts if key[0] == owner_id]:
+            del self._habit_create_receipts[key]
+
+    def _erase_event_receipts(self, owner_id: str) -> None:
+        for key in [key for key in self._idempotency_receipts if key[0] == owner_id]:
+            del self._idempotency_receipts[key]
+
+    def _erase_review_receipts(self, owner_id: str) -> None:
+        for key in [key for key in self._review_receipts if key[0] == owner_id]:
+            del self._review_receipts[key]
+
+    def _erase_reminder_receipts(self, owner_id: str) -> None:
+        for key in [key for key in self._reminder_receipts if key[0] == owner_id]:
+            del self._reminder_receipts[key]
+
     def save_habit(
         self,
         habit: Habit,
         cadence_revision: CadenceRevision | None = None,
     ) -> None:
-        self._assert_current_version(habit)
-        saved = deepcopy(habit)
-        saved.version += 1
-        if cadence_revision is not None:
-            self._cadences.setdefault(cadence_revision.habit_id, []).append(
-                deepcopy(cadence_revision)
-            )
-        self._habits[habit.id] = saved
-        habit.version = saved.version
+        with self._lock:
+            self._assert_current_version(habit)
+            saved = deepcopy(habit)
+            saved.version += 1
+            if cadence_revision is not None:
+                self._cadences.setdefault(cadence_revision.habit_id, []).append(
+                    deepcopy(cadence_revision)
+                )
+            self._habits[habit.id] = saved
+            habit.version = saved.version
 
     def save_transition(self, habit: Habit, event: LifecycleEvent) -> None:
-        self._assert_current_version(habit)
-        saved = deepcopy(habit)
-        saved.version += 1
-        self._events.setdefault(event.habit_id, []).append(deepcopy(event))
-        self._habits[habit.id] = saved
-        habit.version = saved.version
+        with self._lock:
+            self._assert_current_version(habit)
+            saved = deepcopy(habit)
+            saved.version += 1
+            self._events.setdefault(event.habit_id, []).append(deepcopy(event))
+            self._habits[habit.id] = saved
+            habit.version = saved.version
 
     def cadence_history(self, habit_id: str) -> list[CadenceRevision]:
         revisions = self._cadences.get(habit_id, [])
@@ -365,6 +430,7 @@ class InMemoryHabitRepository:
             replayed = self._replay_event_mutation(idempotency)
             if replayed is not None:
                 return replayed
+            self._assert_owned_parent(event.habit_id, event.owner_id)
             self._habit_events.setdefault(event.habit_id, []).append(deepcopy(event))
             self._store_receipt(idempotency, event_id=event.id, deleted=False)
             return event
@@ -471,6 +537,7 @@ class InMemoryHabitRepository:
             replayed = self._replay_review(idempotency)
             if replayed is not None:
                 return replayed
+            self._assert_owned_parent(review.habit_id, review.owner_id)
             if habit is not None:
                 self._assert_current_version(habit)
             self._reviews.setdefault(review.habit_id, []).append(deepcopy(review))
@@ -554,6 +621,7 @@ class InMemoryHabitRepository:
             replayed = self._replay_reminder_mutation(idempotency)
             if replayed is not None:
                 return replayed
+            self._assert_owned_parent(reminder.habit_id, reminder.owner_id)
             self._reminders.setdefault(reminder.habit_id, []).append(deepcopy(reminder))
             self._store_reminder_receipt(
                 idempotency,
@@ -675,6 +743,11 @@ class InMemoryHabitRepository:
     def _assert_current_version(self, habit: Habit) -> None:
         stored = self._habits.get(habit.id)
         if stored is None or stored.version != habit.version:
+            raise ConflictError(ErrorCode.HABIT_CONCURRENT_UPDATE)
+
+    def _assert_owned_parent(self, habit_id: str, owner_id: str) -> None:
+        habit = self._habits.get(habit_id)
+        if habit is None or habit.owner_id != owner_id:
             raise ConflictError(ErrorCode.HABIT_CONCURRENT_UPDATE)
 
 
@@ -957,6 +1030,48 @@ class SqliteHabitRepository:
                 (owner_id,),
             ).fetchall()
         return [self._habit_from_row(row) for row in rows]
+
+    def erase_owner_data(self, owner_id: str) -> OwnerErasureReceipt:
+        """Atomically erase an owner's full graph and every replay receipt."""
+        count_queries = (
+            "SELECT COUNT(*) FROM habits WHERE owner_id = ?",
+            """
+            SELECT COUNT(*) FROM cadence_revisions
+            JOIN habits ON habits.id = cadence_revisions.habit_id
+            WHERE habits.owner_id = ?
+            """,
+            """
+            SELECT COUNT(*) FROM lifecycle_events
+            JOIN habits ON habits.id = lifecycle_events.habit_id
+            WHERE habits.owner_id = ?
+            """,
+            "SELECT COUNT(*) FROM habit_events WHERE owner_id = ?",
+            "SELECT COUNT(*) FROM experiment_reviews WHERE owner_id = ?",
+            "SELECT COUNT(*) FROM reminders WHERE owner_id = ?",
+            "SELECT COUNT(*) FROM habit_create_idempotency_receipts WHERE owner_id = ?",
+            "SELECT COUNT(*) FROM event_idempotency_receipts WHERE owner_id = ?",
+            "SELECT COUNT(*) FROM review_idempotency_receipts WHERE owner_id = ?",
+            "SELECT COUNT(*) FROM reminder_idempotency_receipts WHERE owner_id = ?",
+        )
+        receipt_deletes = (
+            "DELETE FROM habit_create_idempotency_receipts WHERE owner_id = ?",
+            "DELETE FROM event_idempotency_receipts WHERE owner_id = ?",
+            "DELETE FROM review_idempotency_receipts WHERE owner_id = ?",
+            "DELETE FROM reminder_idempotency_receipts WHERE owner_id = ?",
+        )
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            rows_erased = sum(
+                int(self._connection.execute(query, (owner_id,)).fetchone()[0])
+                for query in count_queries
+            )
+            for query in receipt_deletes:
+                self._connection.execute(query, (owner_id,))
+            self._connection.execute(
+                "DELETE FROM habits WHERE owner_id = ?",
+                (owner_id,),
+            )
+        return OwnerErasureReceipt(rows_erased=rows_erased)
 
     def save_habit(
         self,
