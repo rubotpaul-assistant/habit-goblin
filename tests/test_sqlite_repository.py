@@ -3,10 +3,17 @@
 import sqlite3
 from datetime import UTC, date, datetime
 from pathlib import Path
+from threading import Event, Thread
 
 import pytest
 
-from habit_goblin.domain import Cadence, HabitPatch, HabitState, Transition
+from habit_goblin.domain import (
+    Cadence,
+    HabitPatch,
+    HabitState,
+    LifecycleEvent,
+    Transition,
+)
 from habit_goblin.errors import ConflictError
 from habit_goblin.repository import SqliteHabitRepository
 from habit_goblin.service import HabitService
@@ -213,6 +220,78 @@ def test_stale_write_cannot_overwrite_concurrent_transition(tmp_path: Path) -> N
         assert current.name == "Walk"
         assert current.state is HabitState.ARCHIVED
         assert current.archived_at == archived_at
+
+
+def test_shared_connection_serializes_complete_transactions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Prevent one request from rolling back another request's transaction."""
+    database = tmp_path / "habit-goblin.sqlite3"
+    with SqliteHabitRepository(database) as repository:
+        service = HabitService(repository)
+        habit = service.create_habit(
+            owner_id="owner-a",
+            name="Walk",
+            start_date=date(2026, 12, 9),
+            cadence=Cadence.daily(target=10, target_unit="minutes"),
+        )
+        stale = service.get_habit(owner_id=habit.owner_id, habit_id=habit.id)
+        stale.name = "Stale rename"
+        transition_updated = Event()
+        release_transition = Event()
+        stale_started = Event()
+        stale_done = Event()
+        errors: list[BaseException] = []
+        original_insert = repository._insert_lifecycle_event
+
+        def blocking_insert(event: LifecycleEvent) -> None:
+            transition_updated.set()
+            assert release_transition.wait(timeout=2)
+            original_insert(event)
+
+        monkeypatch.setattr(repository, "_insert_lifecycle_event", blocking_insert)
+
+        def pause() -> None:
+            service.transition_habit(
+                owner_id=habit.owner_id,
+                habit_id=habit.id,
+                transition=Transition.PAUSE,
+                now=datetime(2026, 12, 9, 18, tzinfo=UTC),
+            )
+
+        def save_stale() -> None:
+            stale_started.set()
+            try:
+                repository.save_habit(stale)
+            except ConflictError as error:
+                errors.append(error)
+            finally:
+                stale_done.set()
+
+        pause_thread = Thread(target=pause)
+        stale_thread = Thread(target=save_stale)
+        pause_thread.start()
+        assert transition_updated.wait(timeout=2)
+        stale_thread.start()
+        assert stale_started.wait(timeout=2)
+        assert not stale_done.wait(timeout=0.1)
+
+        release_transition.set()
+        pause_thread.join(timeout=2)
+        stale_thread.join(timeout=2)
+
+        assert not pause_thread.is_alive()
+        assert not stale_thread.is_alive()
+        assert len(errors) == 1
+        current = service.get_habit(owner_id=habit.owner_id, habit_id=habit.id)
+        history = service.lifecycle_history(
+            owner_id=habit.owner_id,
+            habit_id=habit.id,
+        )
+        assert current.state is HabitState.PAUSED
+        assert current.name == "Walk"
+        assert [event.transition for event in history] == [Transition.PAUSE]
 
 
 def test_sqlite_lifecycle_history_orders_offsets_by_instant(tmp_path: Path) -> None:
