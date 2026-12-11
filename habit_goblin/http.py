@@ -11,7 +11,14 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from habit_goblin.auth import InvalidOwnerTokenError, OwnerTokenCodec
-from habit_goblin.domain import Cadence, EventKind, EventPatch, HabitPatch, Transition
+from habit_goblin.domain import (
+    Cadence,
+    EventKind,
+    EventPatch,
+    HabitPatch,
+    ReviewDecision,
+    Transition,
+)
 from habit_goblin.errors import (
     ConflictError,
     ForbiddenError,
@@ -120,6 +127,18 @@ class EventDeleteInput(BaseModel):
     expected_version: int = Field(ge=0)
 
 
+class ReviewCreateInput(BaseModel):
+    """Structured experiment review plus its caller-chosen decision."""
+
+    model_config = ConfigDict(extra="forbid")
+    energy_answer: str
+    friction_answer: str
+    decision: ReviewDecision
+    reviewed_at: datetime
+    reflection: str | None = None
+    revision: HabitPatchInput | None = None
+
+
 class TodayQuery(BaseModel):
     """Trusted calendar context for owner-scoped due evaluation."""
 
@@ -185,6 +204,21 @@ def create_app(
         return idempotency_key
 
     event_key = Depends(required_idempotency_key)
+
+    def required_review_idempotency_key(
+        idempotency_key: Annotated[
+            str | None,
+            Header(alias="Idempotency-Key"),
+        ] = None,
+    ) -> str:
+        if idempotency_key is None:
+            raise HTTPException(
+                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+                detail="review_idempotency_key_required",
+            )
+        return idempotency_key
+
+    review_key = Depends(required_review_idempotency_key)
 
     @app.exception_handler(HabitGoblinError)
     async def domain_error_handler(
@@ -288,6 +322,67 @@ def create_app(
             _as_json(item)
             for item in service.lifecycle_history(owner_id=owner_id, habit_id=habit_id)
         ]
+
+    @app.post("/v1/habits/{habit_id}/reviews", status_code=HTTPStatus.CREATED)
+    def create_review(
+        habit_id: str,
+        payload: ReviewCreateInput,
+        owner_id: Annotated[str, owner],
+        idempotency_key: Annotated[str, review_key],
+    ) -> dict[str, Any]:
+        review = service.review_experiment(
+            owner_id=owner_id,
+            habit_id=habit_id,
+            energy_answer=payload.energy_answer,
+            friction_answer=payload.friction_answer,
+            decision=payload.decision,
+            reflection=payload.reflection,
+            revision=(
+                payload.revision.to_domain() if payload.revision is not None else None
+            ),
+            reviewed_at=payload.reviewed_at,
+            today=payload.reviewed_at.date(),
+            idempotency_key=idempotency_key,
+        )
+        return _as_json(review)
+
+    @app.get("/v1/habits/{habit_id}/reviews")
+    def list_reviews(
+        habit_id: str,
+        owner_id: Annotated[str, owner],
+    ) -> list[dict[str, Any]]:
+        return [
+            _as_json(item)
+            for item in service.list_reviews(owner_id=owner_id, habit_id=habit_id)
+        ]
+
+    @app.get("/v1/habits/{habit_id}/reviews/{review_id}")
+    def get_review(
+        habit_id: str,
+        review_id: str,
+        owner_id: Annotated[str, owner],
+    ) -> dict[str, Any]:
+        return _as_json(
+            service.get_review(
+                owner_id=owner_id,
+                habit_id=habit_id,
+                review_id=review_id,
+            )
+        )
+
+    @app.delete("/v1/habits/{habit_id}/reviews/{review_id}/reflection")
+    def clear_review_reflection(
+        habit_id: str,
+        review_id: str,
+        owner_id: Annotated[str, owner],
+    ) -> dict[str, Any]:
+        return _as_json(
+            service.clear_review_reflection(
+                owner_id=owner_id,
+                habit_id=habit_id,
+                review_id=review_id,
+            )
+        )
 
     @app.post("/v1/habits/{habit_id}/events", status_code=HTTPStatus.CREATED)
     def create_event(
