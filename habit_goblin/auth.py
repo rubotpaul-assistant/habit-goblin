@@ -52,7 +52,7 @@ class OwnerTokenCodec:
 
     def issue(self, *, owner_id: str, expires_at: datetime | None = None) -> str:
         """Issue a signed token for exactly one owner."""
-        if not owner_id.strip():
+        if not owner_id or owner_id != owner_id.strip():
             raise ValueError(_OWNER_REQUIRED)
         expiry = expires_at or self._now() + self._lifetime
         payload = json.dumps(
@@ -111,7 +111,11 @@ class OwnerTokenCodec:
         issuer: object,
         audience: object,
     ) -> str:
-        if not isinstance(owner_id, str) or not owner_id:
+        if (
+            not isinstance(owner_id, str)
+            or not owner_id
+            or owner_id != owner_id.strip()
+        ):
             _reject_token()
         if issuer != self._issuer or audience != self._audience:
             _reject_token()

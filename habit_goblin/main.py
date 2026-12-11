@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import keyring
 import uvicorn
 
 from habit_goblin.auth import OwnerTokenCodec
@@ -15,11 +16,14 @@ from habit_goblin.repository import SqliteHabitRepository
 from habit_goblin.service import HabitService
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from fastapi import FastAPI
 
 _DATABASE_VARIABLE = "HABIT_GOBLIN_DATABASE"
+_KEYRING_SERVICE = "habit-goblin"
+_KEYRING_USERNAME = "owner-token-signing-key"
+_KEYRING_MISSING = "owner token signing key not found in OS keyring"
 
 
 def _required(environment: Mapping[str, str], variable: str) -> str:
@@ -39,15 +43,22 @@ class RuntimeConfig:
     token_audience: str
 
     @classmethod
-    def from_environment(cls, environment: Mapping[str, str]) -> RuntimeConfig:
-        """Load required runtime settings without insecure fallback values."""
+    def from_environment(
+        cls,
+        environment: Mapping[str, str],
+        *,
+        credential_reader: Callable[[str, str], str | None] = keyring.get_password,
+    ) -> RuntimeConfig:
+        """Load process settings and retrieve the signing key from OS keyring."""
         database = Path(_required(environment, _DATABASE_VARIABLE))
-        secret = _required(environment, "HABIT_GOBLIN_TOKEN_SECRET").encode()
+        stored_secret = credential_reader(_KEYRING_SERVICE, _KEYRING_USERNAME)
+        if not stored_secret:
+            raise ValueError(_KEYRING_MISSING)
         issuer = environment.get("HABIT_GOBLIN_TOKEN_ISSUER", "habit-goblin")
         audience = environment.get("HABIT_GOBLIN_TOKEN_AUDIENCE", "habit-goblin")
         return cls(
             database=database,
-            token_secret=secret,
+            token_secret=stored_secret.encode(),
             token_issuer=issuer,
             token_audience=audience,
         )

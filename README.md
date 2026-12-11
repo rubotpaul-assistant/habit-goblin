@@ -31,13 +31,15 @@ pre-commit install
 
 ## Usage
 
-Habit Goblin requires a service-owned SQLite path and token signing key. The
-issuer and audience default to `habit-goblin` and may be overridden for a
-trusted adapter deployment.
+Habit Goblin requires a service-owned SQLite path and a token signing key in
+the OS keyring. Store a randomly generated key once; the keyring command
+prompts for the value without placing it in shell history or the process
+environment. The issuer and audience default to `habit-goblin` and may be
+overridden for a trusted adapter deployment.
 
 ```bash
+python -m keyring set habit-goblin owner-token-signing-key
 export HABIT_GOBLIN_DATABASE=/var/lib/habit-goblin/habits.sqlite3
-export HABIT_GOBLIN_TOKEN_SECRET="$(openssl rand -hex 32)"
 export HABIT_GOBLIN_TOKEN_ISSUER=adepthood
 export HABIT_GOBLIN_TOKEN_AUDIENCE=habit-goblin
 python -m habit_goblin.main
