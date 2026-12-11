@@ -1,5 +1,6 @@
 """Domain tests for effective-time Habit observations."""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
@@ -72,6 +73,43 @@ class _DeleteRaceRepository(InMemoryHabitRepository):
                 idempotency=race_request,
             )
             return None
+        return super().get_event(event_id)
+
+
+class _UpdateRaceRepository(InMemoryHabitRepository):
+    """Commit an identical update between replay and version checks."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._race_event: HabitEvent | None = None
+        self._race_request: IdempotencyRequest | None = None
+
+    def arm_update_race(self, event: HabitEvent) -> None:
+        self._race_event = event
+
+    def replay_event_mutation(
+        self, request: IdempotencyRequest
+    ) -> HabitEvent | EventDeletionReceipt | None:
+        if (
+            self._race_event is not None
+            and request.operation is EventOperation.UPDATE
+            and self._race_request is None
+        ):
+            self._race_request = request
+        return super().replay_event_mutation(request)
+
+    def get_event(self, event_id: str) -> HabitEvent | None:
+        if self._race_event is not None and self._race_event.id == event_id:
+            race_event = self._race_event
+            race_request = self._race_request
+            self._race_event = None
+            self._race_request = None
+            if race_request is not None:
+                super().save_event(
+                    race_event,
+                    expected_version=race_event.version,
+                    idempotency=race_request,
+                )
         return super().get_event(event_id)
 
 
@@ -369,6 +407,41 @@ def test_event_correction_rejects_a_snapshot_older_than_expected_version() -> No
         )
 
     assert repository.get_event(created.id) == current
+
+
+def test_event_update_replays_when_an_identical_request_wins_the_race() -> None:
+    """Recover the result if an identical update lands before version checking."""
+    repository = _UpdateRaceRepository()
+    service = HabitService(repository)
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+    created = service.create_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        kind=EventKind.PARTIAL,
+        occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+        created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
+        note="Original note",
+        idempotency_key="create-update-race",
+    )
+    repository.arm_update_race(replace(created, note="Winner note"))
+
+    replayed = service.update_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        event_id=created.id,
+        expected_version=0,
+        patch=EventPatch(note="Winner note"),
+        idempotency_key="update-race",
+    )
+
+    assert replayed.note == "Winner note"
+    assert replayed.version == 1
+    assert replayed.replayed
 
 
 def test_service_deletes_only_an_owned_event_at_the_expected_version() -> None:

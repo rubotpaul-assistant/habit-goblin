@@ -263,6 +263,9 @@ class HabitService:
             event_id=event_id,
         )
         if event.version != expected_version:
+            replayed = self._repository.replay_event_mutation(request)
+            if replayed is not None:
+                return self._require_replayed_event(replayed)
             raise ConflictError(ErrorCode.EVENT_CONCURRENT_UPDATE)
         corrected = HabitEvent(
             id=event.id,
