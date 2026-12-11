@@ -30,6 +30,8 @@ class ErrorCode(StrEnum):
     EVENT_MEASUREMENT_INVALID = "event_measurement_invalid"
     EVENT_NOT_FOUND = "event_not_found"
     EVENT_CONCURRENT_UPDATE = "event_concurrent_update"
+    EVENT_IDEMPOTENCY_KEY_INVALID = "event_idempotency_key_invalid"
+    EVENT_IDEMPOTENCY_CONFLICT = "event_idempotency_conflict"
 
 
 class HabitGoblinError(Exception):

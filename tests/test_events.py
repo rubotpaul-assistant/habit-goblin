@@ -153,6 +153,7 @@ def test_service_creates_and_lists_events_in_effective_order() -> None:
         quantity=5,
         unit="minutes",
         note="Tired but present",
+        idempotency_key="create-later",
     )
     earlier = service.create_event(
         owner_id="owner-a",
@@ -162,6 +163,7 @@ def test_service_creates_and_lists_events_in_effective_order() -> None:
         created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
         quantity=10,
         unit="minutes",
+        idempotency_key="create-earlier",
     )
 
     assert service.list_events(owner_id="owner-a", habit_id=habit.id) == [
@@ -191,6 +193,7 @@ def test_service_corrects_event_without_rewriting_creation_time() -> None:
         quantity=5,
         unit="minutes",
         note="Sensitive first note",
+        idempotency_key="create-correctable",
     )
 
     with pytest.raises(ForbiddenError, match="habit_forbidden"):
@@ -200,6 +203,7 @@ def test_service_corrects_event_without_rewriting_creation_time() -> None:
             event_id=created.id,
             expected_version=0,
             patch=EventPatch(note="Cross-owner overwrite"),
+            idempotency_key="cross-owner-update",
         )
 
     corrected = service.update_event(
@@ -213,6 +217,7 @@ def test_service_corrects_event_without_rewriting_creation_time() -> None:
             quantity=10,
             note=None,
         ),
+        idempotency_key="correct-event",
     )
 
     assert corrected.id == created.id
@@ -240,6 +245,7 @@ def test_event_correction_rejects_stale_version_atomically() -> None:
         kind=EventKind.PARTIAL,
         occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
         created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
+        idempotency_key="create-stale-test",
     )
     current = service.update_event(
         owner_id="owner-a",
@@ -247,6 +253,7 @@ def test_event_correction_rejects_stale_version_atomically() -> None:
         event_id=created.id,
         expected_version=0,
         patch=EventPatch(note="Current note"),
+        idempotency_key="current-update",
     )
 
     with pytest.raises(ConflictError, match="event_concurrent_update"):
@@ -256,6 +263,7 @@ def test_event_correction_rejects_stale_version_atomically() -> None:
             event_id=created.id,
             expected_version=0,
             patch=EventPatch(note="Stale note"),
+            idempotency_key="stale-update",
         )
 
     assert service.list_events(owner_id="owner-a", habit_id=habit.id) == [current]
@@ -277,6 +285,7 @@ def test_service_deletes_only_an_owned_event_at_the_expected_version() -> None:
         occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
         created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
         note="Sensitive delete note",
+        idempotency_key="create-delete-test",
     )
 
     service.delete_event(
@@ -284,6 +293,7 @@ def test_service_deletes_only_an_owned_event_at_the_expected_version() -> None:
         habit_id=habit.id,
         event_id=created.id,
         expected_version=0,
+        idempotency_key="delete-event",
     )
 
     assert not service.list_events(owner_id="owner-a", habit_id=habit.id)
@@ -293,4 +303,136 @@ def test_service_deletes_only_an_owned_event_at_the_expected_version() -> None:
             habit_id=habit.id,
             event_id=created.id,
             expected_version=0,
+            idempotency_key="delete-missing-event",
+        )
+
+
+def test_event_idempotency_replays_current_record_and_rejects_changed_payload() -> None:
+    """Scope receipts by owner and operation without storing payload copies."""
+    service = HabitService(InMemoryHabitRepository())
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+
+    def create(note: str) -> HabitEvent:
+        return service.create_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            kind=EventKind.PARTIAL,
+            occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+            created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
+            quantity=5,
+            unit="minutes",
+            note=note,
+            idempotency_key="event-request-1",
+        )
+
+    created = create("Sensitive note")
+    replayed = create("Sensitive note")
+
+    assert replayed.id == created.id
+    assert replayed.replayed
+    with pytest.raises(ConflictError, match="event_idempotency_conflict"):
+        create("Changed note")
+
+    corrected = service.update_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        event_id=created.id,
+        expected_version=0,
+        patch=EventPatch(note=None),
+        idempotency_key="event-request-1",
+    )
+    current = service.update_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        event_id=created.id,
+        expected_version=1,
+        patch=EventPatch(kind=EventKind.COMPLETION),
+        idempotency_key="event-request-2",
+    )
+    correction_replay = service.update_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        event_id=created.id,
+        expected_version=0,
+        patch=EventPatch(note=None),
+        idempotency_key="event-request-1",
+    )
+
+    assert corrected.version == 1
+    assert correction_replay.id == current.id
+    assert correction_replay.version == 2
+    assert correction_replay.replayed
+
+
+def test_event_delete_idempotency_replays_durable_deletion_receipt() -> None:
+    """Return a deletion receipt after the event no longer exists."""
+    service = HabitService(InMemoryHabitRepository())
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+    created = service.create_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        kind=EventKind.SKIP,
+        occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+        created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
+        idempotency_key="create-skip",
+    )
+
+    deleted = service.delete_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        event_id=created.id,
+        expected_version=0,
+        idempotency_key="delete-skip",
+    )
+    replayed = service.delete_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        event_id=created.id,
+        expected_version=0,
+        idempotency_key="delete-skip",
+    )
+
+    assert deleted.deleted
+    assert not deleted.replayed
+    assert replayed.event_id == created.id
+    assert replayed.deleted
+    assert replayed.replayed
+    with pytest.raises(ConflictError, match="event_idempotency_conflict"):
+        service.delete_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            event_id=created.id,
+            expected_version=99,
+            idempotency_key="delete-skip",
+        )
+
+
+def test_event_mutation_requires_a_bounded_idempotency_key() -> None:
+    """Reject keys that cannot safely participate in durable receipt lookup."""
+    service = HabitService(InMemoryHabitRepository())
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+
+    with pytest.raises(ValidationError, match="event_idempotency_key_invalid"):
+        service.create_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            kind=EventKind.COMPLETION,
+            occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+            created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
+            idempotency_key=" ",
         )

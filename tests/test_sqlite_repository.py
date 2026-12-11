@@ -3,7 +3,7 @@
 import sqlite3
 from datetime import UTC, date, datetime
 from pathlib import Path
-from threading import Event, Thread
+from threading import Barrier, Event, Thread
 
 import pytest
 
@@ -93,6 +93,7 @@ def test_event_ledger_survives_repository_restart(tmp_path: Path) -> None:
             quantity=10,
             unit="minutes",
             note="Felt grounded",
+            idempotency_key="persist-create",
         )
 
     with SqliteHabitRepository(database) as restarted_repository:
@@ -126,6 +127,7 @@ def test_event_correction_and_deletion_are_durable_and_erase_notes(
             occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
             created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
             note=first_note,
+            idempotency_key="create-note-clear",
         )
         deleted = service.create_event(
             owner_id="owner-a",
@@ -134,6 +136,7 @@ def test_event_correction_and_deletion_are_durable_and_erase_notes(
             occurred_at=datetime(2026, 12, 10, 18, tzinfo=UTC),
             created_at=datetime(2026, 12, 10, 21, tzinfo=UTC),
             note=second_note,
+            idempotency_key="create-note-delete",
         )
         corrected = service.update_event(
             owner_id="owner-a",
@@ -141,6 +144,7 @@ def test_event_correction_and_deletion_are_durable_and_erase_notes(
             event_id=corrected.id,
             expected_version=0,
             patch=EventPatch(note=None),
+            idempotency_key="clear-note",
         )
         with pytest.raises(ConflictError, match="event_concurrent_update"):
             service.update_event(
@@ -149,6 +153,7 @@ def test_event_correction_and_deletion_are_durable_and_erase_notes(
                 event_id=corrected.id,
                 expected_version=0,
                 patch=EventPatch(note="Stale note"),
+                idempotency_key="stale-note-update",
             )
         with pytest.raises(ConflictError, match="event_concurrent_update"):
             service.delete_event(
@@ -156,12 +161,14 @@ def test_event_correction_and_deletion_are_durable_and_erase_notes(
                 habit_id=habit.id,
                 event_id=corrected.id,
                 expected_version=0,
+                idempotency_key="stale-note-delete",
             )
         service.delete_event(
             owner_id="owner-a",
             habit_id=habit.id,
             event_id=deleted.id,
             expected_version=0,
+            idempotency_key="delete-note",
         )
 
     with SqliteHabitRepository(database) as restarted_repository:
@@ -173,6 +180,122 @@ def test_event_correction_and_deletion_are_durable_and_erase_notes(
     database_bytes = database.read_bytes()
     assert first_note.encode() not in database_bytes
     assert second_note.encode() not in database_bytes
+
+
+def test_event_idempotency_survives_restart_and_serializes_concurrent_retries(
+    tmp_path: Path,
+) -> None:
+    """Create exactly one event across simultaneous durable retries."""
+    database = tmp_path / "habit-goblin.sqlite3"
+    first_repository = SqliteHabitRepository(database)
+    first = HabitService(first_repository)
+    habit = first.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+    second_repository = SqliteHabitRepository(database)
+    second = HabitService(second_repository)
+    barrier = Barrier(2)
+    results = []
+    errors: list[BaseException] = []
+
+    def create(service: HabitService) -> None:
+        try:
+            barrier.wait()
+            results.append(
+                service.create_event(
+                    owner_id="owner-a",
+                    habit_id=habit.id,
+                    kind=EventKind.COMPLETION,
+                    occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+                    created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
+                    quantity=10,
+                    unit="minutes",
+                    note="Sensitive concurrent note",
+                    idempotency_key="concurrent-create",
+                )
+            )
+        except BaseException as error:
+            errors.append(error)
+
+    threads = [Thread(target=create, args=(service,)) for service in (first, second)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert not errors
+    assert len(results) == 2
+    assert len({result.id for result in results}) == 1
+    assert sorted(result.replayed for result in results) == [False, True]
+    assert len(first.list_events(owner_id="owner-a", habit_id=habit.id)) == 1
+    first_repository.close()
+    second_repository.close()
+
+    with SqliteHabitRepository(database) as restarted_repository:
+        restarted = HabitService(restarted_repository)
+        replayed = restarted.create_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            kind=EventKind.COMPLETION,
+            occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+            created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
+            quantity=10,
+            unit="minutes",
+            note="Sensitive concurrent note",
+            idempotency_key="concurrent-create",
+        )
+
+        corrected = restarted.update_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            event_id=replayed.id,
+            expected_version=0,
+            patch=EventPatch(note=None),
+            idempotency_key="restart-correction",
+        )
+        correction_replay = restarted.update_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            event_id=replayed.id,
+            expected_version=0,
+            patch=EventPatch(note=None),
+            idempotency_key="restart-correction",
+        )
+        deleted = restarted.delete_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            event_id=replayed.id,
+            expected_version=1,
+            idempotency_key="restart-delete",
+        )
+        deletion_replay = restarted.delete_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            event_id=replayed.id,
+            expected_version=1,
+            idempotency_key="restart-delete",
+        )
+        with pytest.raises(ConflictError, match="event_idempotency_conflict"):
+            restarted.create_event(
+                owner_id="owner-a",
+                habit_id=habit.id,
+                kind=EventKind.COMPLETION,
+                occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+                created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
+                note="Changed payload",
+                idempotency_key="concurrent-create",
+            )
+
+    assert replayed.id == results[0].id
+    assert replayed.replayed
+    assert corrected.version == 1
+    assert correction_replay.version == 1
+    assert correction_replay.replayed
+    assert not deleted.replayed
+    assert deletion_replay.replayed
 
 
 def test_schema_initialization_is_idempotent(tmp_path: Path) -> None:

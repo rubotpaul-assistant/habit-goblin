@@ -76,6 +76,14 @@ class EventKind(StrEnum):
     MISS = "miss"
 
 
+class EventOperation(StrEnum):
+    """Mutation namespaces for owner-scoped idempotency receipts."""
+
+    CREATE = "create"
+    UPDATE = "update"
+    DELETE = "delete"
+
+
 class UnsetType:
     """Sentinel type distinguishing an omitted patch field from explicit null."""
 
@@ -194,6 +202,7 @@ class HabitEvent:
     unit: str | None = None
     note: str | None = None
     version: int = 0
+    replayed: bool = field(default=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -218,6 +227,25 @@ class EventPatch:
     quantity: float | UnsetType | None = UNSET
     unit: str | UnsetType | None = UNSET
     note: str | UnsetType | None = UNSET
+
+
+@dataclass(frozen=True, slots=True)
+class IdempotencyRequest:
+    """A payload fingerprint scoped to one owner and mutation operation."""
+
+    owner_id: str
+    operation: EventOperation
+    key: str
+    request_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class EventDeletionReceipt:
+    """Durable proof that an idempotent delete completed."""
+
+    event_id: str
+    deleted: bool = True
+    replayed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
