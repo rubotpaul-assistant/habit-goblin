@@ -74,6 +74,41 @@ def test_create_is_owner_scoped_idempotent_and_listable(service: HabitService) -
         )
 
 
+def test_owner_erasure_is_scoped_idempotent_and_releases_receipts(
+    service: HabitService,
+) -> None:
+    erased = service.create_habit(
+        owner_id="owner-a",
+        name="Morning walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=15, target_unit="minutes"),
+        idempotency_key="offline-create-1",
+    )
+    preserved = service.create_habit(
+        owner_id="owner-b",
+        name="Read",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="pages"),
+        idempotency_key="offline-create-1",
+    )
+
+    receipt = service.erase_owner_data(owner_id="owner-a")
+
+    assert receipt.rows_erased == 3
+    assert not service.list_habits(owner_id="owner-a")
+    assert service.list_habits(owner_id="owner-b") == [preserved]
+    assert service.erase_owner_data(owner_id="owner-a").rows_erased == 0
+
+    recreated = service.create_habit(
+        owner_id="owner-a",
+        name="Morning walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=15, target_unit="minutes"),
+        idempotency_key="offline-create-1",
+    )
+    assert recreated.id != erased.id
+
+
 def test_create_rejects_invalid_idempotency_key(service: HabitService) -> None:
     with pytest.raises(ValidationError, match="habit_idempotency_key_invalid"):
         service.create_habit(

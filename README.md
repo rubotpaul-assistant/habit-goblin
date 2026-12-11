@@ -79,6 +79,12 @@ changed payload reuse returns `habit_idempotency_conflict`. The `habit_list`
 and `habit_create` MCP tools expose the same contract without accepting an
 owner identifier from tool input.
 
+`DELETE /v1/account` irreversibly erases the authenticated token subject's
+complete Habit graph, including lifecycle history, events, reminders, reviews,
+private reflection prose, and idempotency receipts. The operation is
+owner-scoped and idempotent; its content-free receipt reports only the number
+of rows erased.
+
 ## Development
 
 ### Running Quality Checks

@@ -98,6 +98,25 @@ def test_http_create_retries_and_list_are_owner_scoped() -> None:
     assert conflict.json() == {"detail": "habit_idempotency_conflict"}
 
 
+def test_http_owner_erasure_removes_only_authenticated_owner_data() -> None:
+    client, codec = _client()
+    owner_a = _authorization(codec, "owner-a") | {
+        "Idempotency-Key": "owner-a-create",
+    }
+    owner_b = _authorization(codec, "owner-b")
+    erased = client.post("/v1/habits", headers=owner_a, json=_habit_payload()).json()
+    preserved = client.post("/v1/habits", headers=owner_b, json=_habit_payload()).json()
+
+    response = client.delete("/v1/account", headers=_authorization(codec, "owner-a"))
+
+    assert response.status_code == 200
+    assert response.json() == {"rows_erased": 3}
+    assert client.get("/v1/habits", headers=owner_a).json() == []
+    assert client.get("/v1/habits", headers=owner_b).json() == [preserved]
+    assert client.delete("/v1/account", headers=owner_a).json() == {"rows_erased": 0}
+    assert erased["id"] != preserved["id"]
+
+
 def test_http_rejects_cross_owner_access() -> None:
     client, codec = _client()
     created = client.post(

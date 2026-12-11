@@ -14,6 +14,7 @@ from habit_goblin.domain import (
     HabitPatch,
     HabitState,
     LifecycleEvent,
+    ReviewDecision,
     Transition,
 )
 from habit_goblin.errors import ConflictError
@@ -155,6 +156,93 @@ def test_event_ledger_survives_repository_restart(tmp_path: Path) -> None:
     assert events == [created]
     assert events[0].occurred_at == datetime(2026, 12, 9, 16, tzinfo=UTC)
     assert events[0].created_at == created_at
+
+
+def test_owner_erasure_removes_every_owned_record_and_receipt(tmp_path: Path) -> None:
+    database = tmp_path / "habit-goblin.sqlite3"
+    private_event_note = "private-event-note-for-erasure-8a13"
+    private_reflection = "private-reflection-for-erasure-4d27"
+    with SqliteHabitRepository(database) as repository:
+        service = HabitService(repository)
+        erased = service.create_habit(
+            owner_id="owner-a",
+            name="Walk",
+            start_date=date(2026, 12, 9),
+            cadence=Cadence.daily(target=10, target_unit="minutes"),
+            idempotency_key="create-habit",
+        )
+        preserved = service.create_habit(
+            owner_id="owner-b",
+            name="Read",
+            start_date=date(2026, 12, 9),
+            cadence=Cadence.daily(target=10, target_unit="pages"),
+        )
+        service.transition_habit(
+            owner_id="owner-a",
+            habit_id=erased.id,
+            transition=Transition.PAUSE,
+            now=datetime(2026, 12, 9, 18, tzinfo=UTC),
+        )
+        service.create_event(
+            owner_id="owner-a",
+            habit_id=erased.id,
+            kind=EventKind.COMPLETION,
+            occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+            created_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+            note=private_event_note,
+            idempotency_key="create-event",
+        )
+        service.create_reminder(
+            owner_id="owner-a",
+            habit_id=erased.id,
+            local_time=datetime(2026, 12, 9, 8).time(),
+            timezone="UTC",
+            idempotency_key="create-reminder",
+        )
+        service.review_experiment(
+            owner_id="owner-a",
+            habit_id=erased.id,
+            energy_answer="steady",
+            friction_answer="low",
+            decision=ReviewDecision.KEEP,
+            reviewed_at=datetime(2026, 12, 9, 20, tzinfo=UTC),
+            today=date(2026, 12, 9),
+            idempotency_key="create-review",
+            reflection=private_reflection,
+        )
+
+        receipt = service.erase_owner_data(owner_id="owner-a")
+
+        assert receipt.rows_erased == 10
+        assert not service.list_habits(owner_id="owner-a")
+        assert service.list_habits(owner_id="owner-b") == [preserved]
+
+    owner_count_queries = (
+        "SELECT COUNT(*) FROM habits WHERE owner_id = ?",
+        "SELECT COUNT(*) FROM habit_create_idempotency_receipts WHERE owner_id = ?",
+        "SELECT COUNT(*) FROM habit_events WHERE owner_id = ?",
+        "SELECT COUNT(*) FROM event_idempotency_receipts WHERE owner_id = ?",
+        "SELECT COUNT(*) FROM experiment_reviews WHERE owner_id = ?",
+        "SELECT COUNT(*) FROM review_idempotency_receipts WHERE owner_id = ?",
+        "SELECT COUNT(*) FROM reminders WHERE owner_id = ?",
+        "SELECT COUNT(*) FROM reminder_idempotency_receipts WHERE owner_id = ?",
+    )
+    habit_count_queries = (
+        "SELECT COUNT(*) FROM cadence_revisions WHERE habit_id = ?",
+        "SELECT COUNT(*) FROM lifecycle_events WHERE habit_id = ?",
+        "SELECT COUNT(*) FROM habit_events WHERE habit_id = ?",
+        "SELECT COUNT(*) FROM experiment_reviews WHERE habit_id = ?",
+        "SELECT COUNT(*) FROM reminders WHERE habit_id = ?",
+    )
+    with sqlite3.connect(database) as connection:
+        for query in owner_count_queries:
+            count = connection.execute(query, ("owner-a",)).fetchone()
+            assert count == (0,)
+        for query in habit_count_queries:
+            count = connection.execute(query, (erased.id,)).fetchone()
+            assert count == (0,)
+    assert private_event_note.encode() not in database.read_bytes()
+    assert private_reflection.encode() not in database.read_bytes()
 
 
 def test_event_correction_and_deletion_are_durable_and_erase_notes(

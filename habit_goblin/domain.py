@@ -287,6 +287,13 @@ class EventDeletionReceipt:
 
 
 @dataclass(frozen=True, slots=True)
+class OwnerErasureReceipt:
+    """Content-free proof of the rows removed for one authenticated owner."""
+
+    rows_erased: int
+
+
+@dataclass(frozen=True, slots=True)
 class ExperimentReview:
     """Owner-authored answers and the explicit decision applied with them."""
 
