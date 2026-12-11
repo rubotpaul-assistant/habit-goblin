@@ -9,7 +9,9 @@ from uuid import uuid4
 from habit_goblin.domain import (
     Cadence,
     CadenceRevision,
+    EventKind,
     Habit,
+    HabitEvent,
     HabitPatch,
     HabitState,
     LifecycleEvent,
@@ -180,6 +182,39 @@ class HabitService:
         """Return real lifecycle transitions for an owned Habit."""
         self.get_habit(owner_id=owner_id, habit_id=habit_id)
         return self._repository.lifecycle_history(habit_id)
+
+    def create_event(
+        self,
+        *,
+        owner_id: str,
+        habit_id: str,
+        kind: EventKind,
+        occurred_at: datetime,
+        created_at: datetime,
+        quantity: float | None = None,
+        unit: str | None = None,
+        note: str | None = None,
+    ) -> HabitEvent:
+        """Record one explicit observation for an owned Habit."""
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        event = HabitEvent(
+            id=str(uuid4()),
+            owner_id=owner_id,
+            habit_id=habit_id,
+            kind=kind,
+            occurred_at=occurred_at,
+            created_at=created_at,
+            quantity=quantity,
+            unit=unit,
+            note=note,
+        )
+        self._repository.create_event(event)
+        return event
+
+    def list_events(self, *, owner_id: str, habit_id: str) -> list[HabitEvent]:
+        """Return effective-time observations for an owned Habit."""
+        self.get_habit(owner_id=owner_id, habit_id=habit_id)
+        return self._repository.list_events(habit_id)
 
     def _build_cadence_revision(
         self, *, habit: Habit, patch: HabitPatch, today: date

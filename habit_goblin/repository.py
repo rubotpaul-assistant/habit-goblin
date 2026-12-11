@@ -12,7 +12,9 @@ from typing import TYPE_CHECKING, Protocol
 from habit_goblin.domain import (
     Cadence,
     CadenceRevision,
+    EventKind,
     Habit,
+    HabitEvent,
     HabitState,
     LifecycleEvent,
     Transition,
@@ -55,6 +57,14 @@ class HabitRepository(Protocol):
         """Return lifecycle transitions in occurrence order."""
         ...
 
+    def create_event(self, event: HabitEvent) -> None:
+        """Persist one owner-authored Habit observation."""
+        ...
+
+    def list_events(self, habit_id: str) -> list[HabitEvent]:
+        """Return observations in effective-time order."""
+        ...
+
 
 class InMemoryHabitRepository:
     """Isolated repository used by domain tests and local adapters."""
@@ -63,6 +73,7 @@ class InMemoryHabitRepository:
         self._habits: dict[str, Habit] = {}
         self._cadences: dict[str, list[CadenceRevision]] = {}
         self._events: dict[str, list[LifecycleEvent]] = {}
+        self._habit_events: dict[str, list[HabitEvent]] = {}
 
     def create_habit(self, habit: Habit, revision: CadenceRevision) -> None:
         self._habits[habit.id] = deepcopy(habit)
@@ -102,6 +113,18 @@ class InMemoryHabitRepository:
     def lifecycle_history(self, habit_id: str) -> list[LifecycleEvent]:
         events = self._events.get(habit_id, [])
         return deepcopy(sorted(events, key=lambda event: event.occurred_at))
+
+    def create_event(self, event: HabitEvent) -> None:
+        self._habit_events.setdefault(event.habit_id, []).append(deepcopy(event))
+
+    def list_events(self, habit_id: str) -> list[HabitEvent]:
+        events = self._habit_events.get(habit_id, [])
+        return deepcopy(
+            sorted(
+                events,
+                key=lambda event: (event.occurred_at, event.created_at, event.id),
+            )
+        )
 
     def _assert_current_version(self, habit: Habit) -> None:
         stored = self._habits.get(habit.id)
@@ -143,6 +166,23 @@ CREATE TABLE IF NOT EXISTS lifecycle_events (
     transition TEXT NOT NULL,
     occurred_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS habit_events (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    owner_id TEXT NOT NULL,
+    habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    occurred_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    quantity REAL,
+    unit TEXT,
+    note TEXT,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS habit_events_effective_time
+ON habit_events(habit_id, occurred_at, created_at, sequence);
 """
 
 
@@ -339,6 +379,59 @@ class SqliteHabitRepository:
             for row in rows
         ]
         return events
+
+    def create_event(self, event: HabitEvent) -> None:
+        with self._lock, self._connection:
+            self._connection.execute(
+                """
+                INSERT INTO habit_events (
+                    id, owner_id, habit_id, kind, occurred_at, created_at,
+                    quantity, unit, note, version
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    event.id,
+                    event.owner_id,
+                    event.habit_id,
+                    event.kind.value,
+                    event.occurred_at.isoformat(),
+                    event.created_at.isoformat(),
+                    event.quantity,
+                    event.unit,
+                    event.note,
+                    event.version,
+                ),
+            )
+
+    def list_events(self, habit_id: str) -> list[HabitEvent]:
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT id, owner_id, kind, occurred_at, created_at,
+                       quantity, unit, note, version
+                FROM habit_events
+                WHERE habit_id = ?
+                ORDER BY occurred_at, created_at, sequence
+                """,
+                (habit_id,),
+            ).fetchall()
+        return [self._event_from_row(row=row, habit_id=habit_id) for row in rows]
+
+    @staticmethod
+    def _event_from_row(*, row: sqlite3.Row, habit_id: str) -> HabitEvent:
+        quantity = row["quantity"]
+        return HabitEvent(
+            id=row["id"],
+            owner_id=row["owner_id"],
+            habit_id=habit_id,
+            kind=EventKind(row["kind"]),
+            occurred_at=datetime.fromisoformat(row["occurred_at"]),
+            created_at=datetime.fromisoformat(row["created_at"]),
+            quantity=float(quantity) if quantity is not None else None,
+            unit=row["unit"],
+            note=row["note"],
+            version=int(row["version"]),
+        )
 
     @staticmethod
     def _habit_values(habit: Habit) -> tuple[object, ...]:

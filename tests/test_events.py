@@ -1,11 +1,13 @@
 """Domain tests for effective-time Habit observations."""
 
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 
-from habit_goblin.domain import EventKind, EventPatch, HabitEvent, UnsetType
-from habit_goblin.errors import ValidationError
+from habit_goblin.domain import Cadence, EventKind, EventPatch, HabitEvent, UnsetType
+from habit_goblin.errors import ForbiddenError, ValidationError
+from habit_goblin.repository import InMemoryHabitRepository
+from habit_goblin.service import HabitService
 
 
 @pytest.mark.parametrize(
@@ -126,3 +128,40 @@ def test_event_patch_distinguishes_omitted_fields_from_note_clear() -> None:
 
     assert isinstance(omitted.note, UnsetType)
     assert cleared.note is None
+
+
+def test_service_creates_and_lists_events_in_effective_order() -> None:
+    """Keep observation access owner-scoped and ordered by effective instant."""
+    service = HabitService(InMemoryHabitRepository())
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=10, target_unit="minutes"),
+    )
+    later = service.create_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        kind=EventKind.PARTIAL,
+        occurred_at=datetime(2026, 12, 10, 18, tzinfo=UTC),
+        created_at=datetime(2026, 12, 10, 19, tzinfo=UTC),
+        quantity=5,
+        unit="minutes",
+        note="Tired but present",
+    )
+    earlier = service.create_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        kind=EventKind.COMPLETION,
+        occurred_at=datetime(2026, 12, 9, 18, tzinfo=UTC),
+        created_at=datetime(2026, 12, 10, 20, tzinfo=UTC),
+        quantity=10,
+        unit="minutes",
+    )
+
+    assert service.list_events(owner_id="owner-a", habit_id=habit.id) == [
+        earlier,
+        later,
+    ]
+    with pytest.raises(ForbiddenError, match="habit_forbidden"):
+        service.list_events(owner_id="owner-b", habit_id=habit.id)

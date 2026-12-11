@@ -9,6 +9,7 @@ import pytest
 
 from habit_goblin.domain import (
     Cadence,
+    EventKind,
     HabitPatch,
     HabitState,
     LifecycleEvent,
@@ -67,6 +68,39 @@ def test_habit_history_survives_repository_restart(tmp_path: Path) -> None:
         == 1
     )
     restarted_repository.close()
+
+
+def test_event_ledger_survives_repository_restart(tmp_path: Path) -> None:
+    """Persist effective and creation instants without rewriting either one."""
+    database = tmp_path / "habit-goblin.sqlite3"
+    occurred_at = datetime.fromisoformat("2026-12-09T08:00:00-08:00")
+    created_at = datetime(2026, 12, 10, 18, tzinfo=UTC)
+    with SqliteHabitRepository(database) as repository:
+        service = HabitService(repository)
+        habit = service.create_habit(
+            owner_id="owner-a",
+            name="Walk",
+            start_date=date(2026, 12, 9),
+            cadence=Cadence.daily(target=10, target_unit="minutes"),
+        )
+        created = service.create_event(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            kind=EventKind.COMPLETION,
+            occurred_at=occurred_at,
+            created_at=created_at,
+            quantity=10,
+            unit="minutes",
+            note="Felt grounded",
+        )
+
+    with SqliteHabitRepository(database) as restarted_repository:
+        restarted = HabitService(restarted_repository)
+        events = restarted.list_events(owner_id="owner-a", habit_id=habit.id)
+
+    assert events == [created]
+    assert events[0].occurred_at == datetime(2026, 12, 9, 16, tzinfo=UTC)
+    assert events[0].created_at == created_at
 
 
 def test_schema_initialization_is_idempotent(tmp_path: Path) -> None:
