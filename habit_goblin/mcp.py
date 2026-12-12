@@ -101,6 +101,16 @@ def create_mcp_server(
         ),
     )
 
+    return register_tools(server, service, _authenticated_owner, clock)
+
+
+def register_tools(
+    server: MCPServer[None],
+    service: HabitService,
+    owner: Callable[[], str],
+    clock: Callable[[], datetime] = _utc_now,
+) -> MCPServer[None]:
+    """Register the same tools for owner-bound HTTP and private stdio transports."""
     @server.tool(name="habit_create")
     def create_habit(
         name: str,
@@ -114,7 +124,7 @@ def create_mcp_server(
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         """Create a Habit for the authenticated owner."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return _as_json(
             _domain_call(
                 lambda: service.create_habit(
@@ -137,7 +147,7 @@ def create_mcp_server(
     @server.tool(name="habit_list")
     def list_habits() -> list[dict[str, Any]]:
         """List every Habit owned by the authenticated owner."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return [
             _as_json(habit)
             for habit in _domain_call(lambda: service.list_habits(owner_id=owner_id))
@@ -146,7 +156,7 @@ def create_mcp_server(
     @server.tool(name="habit_export_data")
     def export_owner_data() -> dict[str, Any]:
         """Export the authenticated owner's complete authoritative Habit data."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return _as_json(
             _domain_call(lambda: service.export_owner_data(owner_id=owner_id))
         )
@@ -154,7 +164,7 @@ def create_mcp_server(
     @server.tool(name="habit_get")
     def get_habit(habit_id: str) -> dict[str, Any]:
         """Get one Habit owned by the authenticated owner."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return _as_json(
             _domain_call(
                 lambda: service.get_habit(owner_id=owner_id, habit_id=habit_id)
@@ -168,7 +178,7 @@ def create_mcp_server(
         occurred_at: datetime,
     ) -> dict[str, Any]:
         """Pause, resume, or archive one owned Habit."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return _as_json(
             _domain_call(
                 lambda: service.transition_habit(
@@ -183,7 +193,7 @@ def create_mcp_server(
     @server.tool(name="habits_today")
     def today(timezone: str, local_date: date | None = None) -> dict[str, Any]:
         """Evaluate owned Habits on a trusted local calendar date."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return _as_json(
             _domain_call(
                 lambda: service.today(
@@ -197,7 +207,7 @@ def create_mcp_server(
     @server.tool(name="habit_cadence_history")
     def cadence_history(habit_id: str) -> list[dict[str, Any]]:
         """List effective cadence revisions for one owned Habit."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return [
             _as_json(item)
             for item in _domain_call(
@@ -211,7 +221,7 @@ def create_mcp_server(
     @server.tool(name="habit_lifecycle_history")
     def lifecycle_history(habit_id: str) -> list[dict[str, Any]]:
         """List explicit lifecycle transitions for one owned Habit."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return [
             _as_json(item)
             for item in _domain_call(
@@ -233,7 +243,7 @@ def create_mcp_server(
         note: str | None = None,
     ) -> dict[str, Any]:
         """Record one explicit observation for an owned Habit."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return _as_json(
             _domain_call(
                 lambda: service.create_event(
@@ -253,7 +263,7 @@ def create_mcp_server(
     @server.tool(name="habit_events_list")
     def list_events(habit_id: str) -> list[dict[str, Any]]:
         """List explicit observations for an owned Habit."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return [
             _as_json(item)
             for item in _domain_call(
@@ -274,7 +284,7 @@ def create_mcp_server(
         note: str | None = None,
     ) -> dict[str, Any]:
         """Replace the correctable facts of one owned observation."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return _as_json(
             _domain_call(
                 lambda: service.update_event(
@@ -302,7 +312,7 @@ def create_mcp_server(
         idempotency_key: str,
     ) -> dict[str, Any]:
         """Delete one owned observation with a durable retry receipt."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return _as_json(
             _domain_call(
                 lambda: service.delete_event(
@@ -331,7 +341,7 @@ def create_mcp_server(
         cadence_effective_on: date | None = None,
     ) -> dict[str, Any]:
         """Record an explicit experiment decision and apply it atomically."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return _as_json(
             _domain_call(
                 lambda: service.review_experiment(
@@ -364,7 +374,7 @@ def create_mcp_server(
     @server.tool(name="habit_reviews_list")
     def list_reviews(habit_id: str) -> list[dict[str, Any]]:
         """List experiment decisions for an owned Habit."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return [
             _as_json(item)
             for item in _domain_call(
@@ -375,7 +385,7 @@ def create_mcp_server(
     @server.tool(name="habit_review_get")
     def get_review(habit_id: str, review_id: str) -> dict[str, Any]:
         """Get one experiment decision for an owned Habit."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return _as_json(
             _domain_call(
                 lambda: service.get_review(
@@ -389,7 +399,7 @@ def create_mcp_server(
     @server.tool(name="habit_review_reflection_purge")
     def purge_review_reflection(habit_id: str, review_id: str) -> dict[str, Any]:
         """Purge private review prose while retaining decision history."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return _as_json(
             _domain_call(
                 lambda: service.clear_review_reflection(
@@ -408,7 +418,7 @@ def create_mcp_server(
         idempotency_key: str,
     ) -> dict[str, Any]:
         """Create a portable wall-clock reminder for an owned Habit."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return _as_json(
             _domain_call(
                 lambda: service.create_reminder(
@@ -424,7 +434,7 @@ def create_mcp_server(
     @server.tool(name="habit_reminders_list")
     def list_reminders(habit_id: str) -> list[dict[str, Any]]:
         """List wall-clock reminders for an owned Habit."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return [
             _as_json(item)
             for item in _domain_call(
@@ -442,7 +452,7 @@ def create_mcp_server(
         idempotency_key: str,
     ) -> dict[str, Any]:
         """Replace one owned reminder schedule using optimistic concurrency."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return _as_json(
             _domain_call(
                 lambda: service.update_reminder(
@@ -464,7 +474,7 @@ def create_mcp_server(
         idempotency_key: str,
     ) -> dict[str, Any]:
         """Delete one owned reminder with a durable retry receipt."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return _as_json(
             _domain_call(
                 lambda: service.delete_reminder(
@@ -480,7 +490,7 @@ def create_mcp_server(
     @server.tool(name="reminders_due")
     def reminders_due() -> dict[str, Any]:
         """Evaluate due reminder occurrences at the trusted service clock."""
-        owner_id = _authenticated_owner()
+        owner_id = owner()
         return _as_json(_domain_call(lambda: service.reminders_due(owner_id=owner_id)))
 
     return server

@@ -89,6 +89,19 @@ private reflection prose, and idempotency receipts. The operation is
 owner-scoped and idempotent; its content-free receipt reports only the number
 of rows erased.
 
+## Workshop deployment
+
+Deploy the root Dockerfile in the same Railway environment as `creekmasons-auth`.
+Mount a persistent volume at `/data` and run one replica. Set `CLERK_ISSUER`
+to the Creekmasons Clerk issuer and `WORKSHOP_SERVICE_KEY` to the product's
+matching private authorization credential. The gateway listens on Railway's
+`PORT`, checks the product grant for each MCP request, and opens a SQLite store
+in the verified account's directory.
+
+Cloudflare routes the connector at
+`https://geoffe-gallinger.com/workshop/habit-goblin/mcp` and its
+OAuth protected-resource metadata to the service. Railway probes `/healthz`.
+
 ## Development
 
 ### Running Quality Checks
