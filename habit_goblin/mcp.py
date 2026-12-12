@@ -111,6 +111,7 @@ def register_tools(
     clock: Callable[[], datetime] = _utc_now,
 ) -> MCPServer[None]:
     """Register the same tools for owner-bound HTTP and private stdio transports."""
+
     @server.tool(name="habit_create")
     def create_habit(
         name: str,

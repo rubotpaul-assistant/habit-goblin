@@ -1,4 +1,5 @@
-"""Stateless Streamable HTTP transport for a Workshop product's isolated stdio server."""
+"""Streamable HTTP transport for an isolated Workshop stdio server."""
+
 import asyncio
 import contextlib
 import fcntl
@@ -6,7 +7,6 @@ import hashlib
 import http.client
 import json
 import os
-from pathlib import Path
 import re
 import shlex
 import socket
@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 PRODUCT = os.environ["WORKSHOP_PRODUCT"]
 ORIGIN = "https://geoffe-gallinger.com"
@@ -32,39 +33,62 @@ CAPACITY = threading.BoundedSemaphore(12)
 VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
 
 
-class Rejection(Exception):
+class RequestError(Exception):
     def __init__(self, status):
         self.status = status
 
 
 def authorize(bearer):
     if not re.fullmatch(r"Bearer oat_[^\s]{1,4000}", bearer, re.I):
-        raise Rejection(401)
-    client = http.client.HTTPConnection("creekmasons-auth.railway.internal", 8080, timeout=8)
+        raise RequestError(401)
+    client = http.client.HTTPConnection(
+        "creekmasons-auth.railway.internal", 8080, timeout=8
+    )
     try:
-        client.request("POST", f"/api/internal/pilot/{PRODUCT}/authorize", body=b"",
-                       headers={"Authorization": bearer, "X-Creekmasons-Service-Key": KEY})
+        client.request(
+            "POST",
+            f"/api/internal/pilot/{PRODUCT}/authorize",
+            body=b"",
+            headers={"Authorization": bearer, "X-Creekmasons-Service-Key": KEY},
+        )
         response = client.getresponse()
         if response.status != 200:
-            raise Rejection(response.status if response.status in (401, 403) else 503)
+            raise RequestError(
+                response.status if response.status in (401, 403) else 503
+            )
         grant = json.loads(response.read(16384))
         subject = grant["account_id"]
-        if not isinstance(subject, str) or not subject or not isinstance(grant["scopes"], list):
+        if (
+            not isinstance(subject, str)
+            or not subject
+            or not isinstance(grant["scopes"], list)
+        ):
             raise ValueError("invalid grant")
-        return hashlib.sha256(subject.encode()).hexdigest(), set(grant["scopes"]).intersection(SCOPES)
+        return hashlib.sha256(subject.encode()).hexdigest(), set(
+            grant["scopes"]
+        ).intersection(SCOPES)
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
-        raise Rejection(503) from None
+        raise RequestError(503) from None
     finally:
         client.close()
 
 
 async def exchange(directory, message, version):
     # The tool process needs the account directory and runtime paths only.
-    env = {name: os.environ[name] for name in ("PATH", "PYTHONPATH", "LANG") if name in os.environ}
+    env = {
+        name: os.environ[name]
+        for name in ("PATH", "PYTHONPATH", "LANG")
+        if name in os.environ
+    }
     env.update(HOME=str(directory), WORKSHOP_DATA_DIR=str(directory))
     child = await asyncio.create_subprocess_exec(
-        *COMMAND, cwd=directory, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL, limit=4 * 1024 * 1024,
+        *COMMAND,
+        cwd=directory,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        limit=4 * 1024 * 1024,
     )
 
     async def send(obj):
@@ -74,15 +98,26 @@ async def exchange(directory, message, version):
     async def receive(request_id):
         while line := await child.stdout.readline():
             answer = json.loads(line)
-            if answer.get("id") == request_id and ("result" in answer or "error" in answer):
+            if answer.get("id") == request_id and (
+                "result" in answer or "error" in answer
+            ):
                 return answer
         raise ValueError("no tool response")
 
     try:
         if message["method"] != "initialize":
-            await send({"jsonrpc": "2.0", "id": "_init", "method": "initialize",
-                        "params": {"protocolVersion": version, "capabilities": {},
-                                   "clientInfo": {"name": "workshop", "version": "1"}}})
+            await send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": "_init",
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": version,
+                        "capabilities": {},
+                        "clientInfo": {"name": "workshop", "version": "1"},
+                    },
+                }
+            )
             if "error" in await receive("_init"):
                 raise ValueError("initialization failed")
             await send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -106,23 +141,35 @@ def invoke(message, subject, version):
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise Rejection(429) from None
+                raise RequestError(429) from None
         try:
-            return asyncio.run(asyncio.wait_for(exchange(directory, message, version), 20))
-        except (ValueError, TypeError, KeyError, OSError, RuntimeError, EOFError) as error:
-            raise Rejection(503) from error
+            return asyncio.run(
+                asyncio.wait_for(exchange(directory, message, version), 20)
+            )
+        except (
+            ValueError,
+            TypeError,
+            KeyError,
+            OSError,
+            RuntimeError,
+            EOFError,
+        ) as error:
+            raise RequestError(503) from error
 
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
-        pass  # Do not write caller-controlled paths, identities, tokens or tool inputs to logs.
+        # Request lines and tool payloads can contain private information.
+        pass
 
     def setup(self):
         super().setup()
         self.connection.settimeout(12)
 
     def reply(self, status, obj=None, **headers):
-        body = json.dumps(obj, separators=(",", ":")).encode() if obj is not None else b""
+        body = (
+            json.dumps(obj, separators=(",", ":")).encode() if obj is not None else b""
+        )
         self.send_response(status)
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
@@ -136,28 +183,28 @@ class Handler(BaseHTTPRequestHandler):
 
     def read_payload(self):
         if self.headers.get_content_type() != "application/json":
-            raise Rejection(415)
+            raise RequestError(415)
         encoding = self.headers.get("Transfer-Encoding")
         if encoding:
             if encoding.lower() != "chunked" or "Content-Length" in self.headers:
-                raise Rejection(400)
+                raise RequestError(400)
             data = bytearray()
             while True:
                 line = self.rfile.readline(128)
                 if not re.fullmatch(rb"[0-9a-fA-F]{1,16}\r\n", line):
-                    raise Rejection(400)
+                    raise RequestError(400)
                 size = int(line, 16)
                 if size + len(data) > MAX_INPUT:
-                    raise Rejection(413)
+                    raise RequestError(413)
                 data.extend(self.rfile.read(size))
                 if self.rfile.read(2) != b"\r\n":
-                    raise Rejection(400)
+                    raise RequestError(400)
                 if size == 0:
                     break
         else:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= MAX_INPUT:
-                raise Rejection(413 if length > MAX_INPUT else 400)
+                raise RequestError(413 if length > MAX_INPUT else 400)
             data = self.rfile.read(length)
         return json.loads(data)
 
@@ -166,50 +213,67 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/healthz" and self.command in ("HEAD", "GET"):
             return self.reply(200, {"ok": True})
         if path == METADATA and self.command in ("HEAD", "GET"):
-            return self.reply(200, {"resource": ORIGIN + PATH, "authorization_servers": [ISSUER],
-                                    "scopes_supported": SCOPES, "bearer_methods_supported": ["header"]})
+            return self.reply(
+                200,
+                {
+                    "resource": ORIGIN + PATH,
+                    "authorization_servers": [ISSUER],
+                    "scopes_supported": SCOPES,
+                    "bearer_methods_supported": ["header"],
+                },
+            )
         if path != PATH:
-            raise Rejection(404)
+            raise RequestError(404)
         if self.headers.get("Origin", ORIGIN) != ORIGIN:
-            raise Rejection(403)
+            raise RequestError(403)
         subject, scopes = authorize(self.headers.get("Authorization", ""))
         if not scopes:
-            raise Rejection(403)
+            raise RequestError(403)
         if self.command != "POST":
             return self.reply(405, Allow="POST")
         version = self.headers.get("MCP-Protocol-Version", "2025-03-26")
         if version not in VERSIONS:
-            raise Rejection(400)
+            raise RequestError(400)
         message = self.read_payload()
         if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
-            raise Rejection(400)
+            raise RequestError(400)
         method = message.get("method")
         if not isinstance(method, str):
-            raise Rejection(400)
+            raise RequestError(400)
         if "id" not in message and method.startswith("notifications/"):
             return self.reply(202)
         rid = message.get("id")
         if type(rid) not in (int, str):
-            raise Rejection(400)
+            raise RequestError(400)
         if method == "ping":
             return self.reply(200, {"jsonrpc": "2.0", "id": rid, "result": {}})
         if method not in ("initialize", "tools/list", "tools/call"):
-            return self.reply(200, {"jsonrpc": "2.0", "id": rid,
-                                    "error": {"code": -32601, "message": "Method not found"}})
+            return self.reply(
+                200,
+                {
+                    "jsonrpc": "2.0",
+                    "id": rid,
+                    "error": {"code": -32601, "message": "Method not found"},
+                },
+            )
         if method == "tools/call":
             params = message.get("params")
             if not isinstance(params, dict) or not isinstance(params.get("name"), str):
-                raise Rejection(400)
+                raise RequestError(400)
             required = PRODUCT + (":read" if params["name"] in READ_TOOLS else ":write")
             if required not in scopes:
-                raise Rejection(403)
+                raise RequestError(403)
         result = invoke(message, subject, version)
         if method == "initialize" and "result" in result:
             result["result"]["capabilities"] = {"tools": {}}
         if method == "tools/list" and "result" in result:
             listed = result["result"]["tools"]
-            result["result"]["tools"] = [t for t in listed if PRODUCT + (
-                ":read" if t["name"] in READ_TOOLS else ":write") in scopes]
+            result["result"]["tools"] = [
+                t
+                for t in listed
+                if PRODUCT + (":read" if t["name"] in READ_TOOLS else ":write")
+                in scopes
+            ]
         return self.reply(200, result)
 
     def handle_request(self):
@@ -217,10 +281,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(429, **{"Retry-After": "1"})
         try:
             self.dispatch()
-        except Rejection as error:
+        except RequestError as error:
             headers = {}
             if error.status == 401:
-                headers["WWW-Authenticate"] = f'Bearer resource_metadata="{ORIGIN}{METADATA}", scope="{" ".join(SCOPES)}"'
+                headers["WWW-Authenticate"] = (
+                    f'Bearer resource_metadata="{ORIGIN}{METADATA}", '
+                    f'scope="{" ".join(SCOPES)}"'
+                )
             self.reply(error.status, **headers)
         except (ValueError, RecursionError):
             self.reply(400)
@@ -229,7 +296,9 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             CAPACITY.release()
 
-    do_GET = do_POST = do_DELETE = do_HEAD = handle_request
+
+for verb in ("GET", "POST", "DELETE", "HEAD"):
+    setattr(Handler, f"do_{verb}", Handler.handle_request)
 
 
 class Server(ThreadingHTTPServer):
