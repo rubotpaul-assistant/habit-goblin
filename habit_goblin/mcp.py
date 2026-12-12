@@ -143,6 +143,14 @@ def create_mcp_server(
             for habit in _domain_call(lambda: service.list_habits(owner_id=owner_id))
         ]
 
+    @server.tool(name="habit_export_data")
+    def export_owner_data() -> dict[str, Any]:
+        """Export the authenticated owner's complete authoritative Habit data."""
+        owner_id = _authenticated_owner()
+        return _as_json(
+            _domain_call(lambda: service.export_owner_data(owner_id=owner_id))
+        )
+
     @server.tool(name="habit_get")
     def get_habit(habit_id: str) -> dict[str, Any]:
         """Get one Habit owned by the authenticated owner."""

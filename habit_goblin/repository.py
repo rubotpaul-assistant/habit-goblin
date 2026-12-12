@@ -20,9 +20,11 @@ from habit_goblin.domain import (
     Habit,
     HabitCreateIdempotencyRequest,
     HabitEvent,
+    HabitExportRecord,
     HabitState,
     IdempotencyRequest,
     LifecycleEvent,
+    OwnerDataExport,
     OwnerErasureReceipt,
     Reminder,
     ReminderDeletionReceipt,
@@ -64,6 +66,10 @@ class HabitRepository(Protocol):
 
     def list_habits(self, owner_id: str) -> list[Habit]:
         """Return every Habit belonging to one authenticated owner."""
+        ...
+
+    def export_owner_data(self, owner_id: str) -> OwnerDataExport:
+        """Return one consistent snapshot of an owner's complete data graph."""
         ...
 
     def erase_owner_data(self, owner_id: str) -> OwnerErasureReceipt:
@@ -207,6 +213,28 @@ class HabitRepository(Protocol):
         ...
 
 
+def _owner_data_export(
+    repository: HabitRepository,
+    habits: list[Habit],
+) -> OwnerDataExport:
+    records = tuple(
+        HabitExportRecord(
+            habit=habit,
+            cadence_history=tuple(repository.cadence_history(habit.id)),
+            lifecycle_history=tuple(repository.lifecycle_history(habit.id)),
+            events=tuple(repository.list_events(habit.id)),
+            reviews=tuple(repository.list_reviews(habit.id)),
+            reminders=tuple(repository.list_reminders(habit.id)),
+        )
+        for habit in habits
+    )
+    return OwnerDataExport(
+        format="habit-goblin-export",
+        format_version=1,
+        habits=records,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class _IdempotencyReceipt:
     request_hash: str
@@ -309,6 +337,11 @@ class InMemoryHabitRepository:
                 key=lambda habit: (habit.name.casefold(), habit.id),
             )
         )
+
+    def export_owner_data(self, owner_id: str) -> OwnerDataExport:
+        """Snapshot the complete in-memory graph while owner writes are excluded."""
+        with self._lock:
+            return _owner_data_export(self, self.list_habits(owner_id))
 
     def erase_owner_data(self, owner_id: str) -> OwnerErasureReceipt:
         """Erase one owner's complete in-memory graph and retry receipts."""
@@ -1030,6 +1063,11 @@ class SqliteHabitRepository:
                 (owner_id,),
             ).fetchall()
         return [self._habit_from_row(row) for row in rows]
+
+    def export_owner_data(self, owner_id: str) -> OwnerDataExport:
+        """Snapshot the complete SQLite graph while owner writes are excluded."""
+        with self._lock:
+            return _owner_data_export(self, self.list_habits(owner_id))
 
     def erase_owner_data(self, owner_id: str) -> OwnerErasureReceipt:
         """Atomically erase an owner's full graph and every replay receipt."""

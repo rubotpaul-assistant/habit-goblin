@@ -117,6 +117,77 @@ def test_http_owner_erasure_removes_only_authenticated_owner_data() -> None:
     assert erased["id"] != preserved["id"]
 
 
+def test_http_export_returns_complete_authoritative_owner_graph() -> None:
+    """Export every retained domain record without crossing owner boundaries."""
+    client, codec = _client()
+    headers = _authorization(codec, "owner-a")
+    other_headers = _authorization(codec, "owner-b")
+    habit = client.post("/v1/habits", headers=headers, json=_habit_payload()).json()
+    other = client.post(
+        "/v1/habits",
+        headers=other_headers,
+        json=_habit_payload(),
+    ).json()
+    habit_id = habit["id"]
+    client.post(
+        f"/v1/habits/{habit_id}/transitions/pause",
+        headers=headers,
+        json={"occurred_at": "2026-12-09T20:01:00Z"},
+    )
+    event = client.post(
+        f"/v1/habits/{habit_id}/events",
+        headers=headers | {"Idempotency-Key": "export-event"},
+        json={
+            "kind": "completion",
+            "occurred_at": "2026-12-09T20:02:00Z",
+            "note": "portable private note",
+        },
+    ).json()
+    review = client.post(
+        f"/v1/habits/{habit_id}/reviews",
+        headers=headers | {"Idempotency-Key": "export-review"},
+        json={
+            "energy_answer": "steady",
+            "friction_answer": "manageable",
+            "decision": "keep",
+            "reviewed_at": "2026-12-09T20:03:00Z",
+            "reflection": "portable private reflection",
+        },
+    ).json()
+    reminder = client.post(
+        f"/v1/habits/{habit_id}/reminders",
+        headers=headers | {"Idempotency-Key": "export-reminder"},
+        json={"local_time": "07:30:00", "timezone": "America/Los_Angeles"},
+    ).json()
+
+    response = client.get("/v1/export", headers=headers)
+
+    assert response.status_code == 200
+    document = response.json()
+    assert document["format"] == "habit-goblin-export"
+    assert document["format_version"] == 1
+    assert len(document["habits"]) == 1
+    record = document["habits"][0]
+    assert record["habit"]["id"] == habit_id
+    assert record["habit"]["owner_id"] == "owner-a"
+    assert len(record["cadence_history"]) == 1
+    assert record["lifecycle_history"][0]["transition"] == "pause"
+    assert record["events"] == [event]
+    assert record["reviews"] == [review]
+    assert record["reminders"] == [reminder]
+    assert other["id"] not in response.text
+
+
+def test_http_export_requires_authenticated_owner() -> None:
+    """Never accept caller-selected identity for a portable archive."""
+    client, _codec = _client()
+
+    response = client.get("/v1/export")
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "owner_token_required"}
+
+
 def test_http_rejects_cross_owner_access() -> None:
     client, codec = _client()
     created = client.post(
