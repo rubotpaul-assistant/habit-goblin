@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from copy import deepcopy
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from math import isfinite
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -265,6 +265,7 @@ class HabitService:
             habit.state = HabitState.ARCHIVED
             habit.archived_at = now
             habit.paused_at = None
+        self._require_chronological_transition(habit.id, now)
         self._repository.save_transition(
             habit,
             LifecycleEvent(
@@ -275,6 +276,15 @@ class HabitService:
             ),
         )
         return TransitionResult(habit=habit, changed=True)
+
+    def _require_chronological_transition(
+        self, habit_id: str, occurred_at: datetime
+    ) -> None:
+        history = self._repository.lifecycle_history(habit_id)
+        if history and occurred_at.astimezone(UTC) < history[-1].occurred_at.astimezone(
+            UTC
+        ):
+            raise ConflictError(ErrorCode.LIFECYCLE_OUT_OF_ORDER)
 
     def cadence_history(self, *, owner_id: str, habit_id: str) -> list[CadenceRevision]:
         """Return effective-dated cadence history for an owned Habit."""
@@ -335,6 +345,8 @@ class HabitService:
                 reviewed_at=review.reviewed_at,
                 today=today,
             )
+            if lifecycle_event is not None:
+                self._require_chronological_transition(habit_id, reviewed_at)
         except ConflictError:
             replayed = self._repository.replay_review(request)
             if replayed is not None:

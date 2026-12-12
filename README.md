@@ -1,35 +1,36 @@
-# habit-goblin
+# Habit Goblin
 
-Habit Goblin - A quality-controlled Python project generated with
-Start Green Stay Green.
+Habit Goblin helps an assistant track daily and weekly habits. It records each
+owner’s explicit observations and explains why a habit is due on a local date.
+A skipped check-in leaves the day blank. Adepthood owns its own user interface.
+This repository serves MCP clients and a private HTTP API.
 
-## Description
+## Try the Workshop connector
 
-This project was generated with maximum quality standards from day one, including:
+Use the invite and connector instructions on the
+[Habit Goblin Workshop page](https://geoffe-gallinger.com/workshop/habit-goblin/).
+The connector URL is `https://geoffe-gallinger.com/workshop/habit-goblin/mcp`.
+Use sample habits when trying it.
 
-- ✅ Comprehensive testing infrastructure (pytest with 90%+ coverage requirement)
-- ✅ Code quality tools (ruff, black, isort, mypy)
-- ✅ Security scanning (bandit, pip-audit)
-- ✅ Complexity analysis (radon, xenon)
-- ✅ Pre-commit hooks (32 quality checks)
-- ✅ CI/CD pipeline (GitHub Actions)
-- ✅ AI-assisted development (Claude Code skills and subagents)
+With a connected assistant, try these requests in order.
 
-## Installation
+1. “Create a ten-minute walk every Monday and Thursday, starting today.”
+2. “Which habits are due today in America/Los_Angeles? Explain why.”
+3. “Log a five-minute partial walk today at 8 a.m. Pacific.”
+4. “Rename that habit to Neighborhood walk and schedule a reminder for 8 a.m. Pacific.”
 
-```bash
-# Clone the repository
-git clone <repository-url>
-cd habit-goblin
+The assistant can create and edit habits, pause or resume them, record and correct
+observations, review an experiment, manage reminder schedules and export your
+records. Supply an IANA time zone for calendar and reminder queries. Event times
+include a UTC offset, so backfilled observations appear on their local day.
+Future cadence changes preserve earlier dates.
 
-# Install dependencies
-pip install -r requirements-dev.txt
+A reminder schedules a wall-clock occurrence. An integration must poll
+`reminders_due` during the scheduled minute and deliver any notification.
+The connector itself sends no messages. A nonexistent spring-forward time has
+no occurrence. A repeated fall-back time has one, at its first occurrence.
 
-# Install pre-commit hooks
-pre-commit install
-```
-
-## Usage
+## Local HTTP and MCP services
 
 Habit Goblin requires a service-owned SQLite path and a token signing key in
 the OS keyring. Store a randomly generated key once; the keyring command
@@ -52,7 +53,8 @@ The ASGI factory is
 
 Production installation, process supervision, health verification,
 backup/restore, upgrade/rollback, and incident response are documented in the
-canonical [operations runbook](docs/operations.md).
+canonical [operations runbook](docs/operations.md). The local API documentation at
+`/docs` can exercise the routes with an issued owner token via **Authorize**.
 
 The independently deployable MCP adapter uses the same service-owned database
 and signing key. Its streamable-HTTP endpoint is `/mcp`; authenticated owner

@@ -27,6 +27,7 @@ class ErrorCode(StrEnum):
     SMALLEST_UNIT_INVALID = "smallest_unit_invalid"
     HABIT_CONCURRENT_UPDATE = "habit_concurrent_update"
     LIFECYCLE_TIMESTAMP_INVALID = "lifecycle_timestamp_invalid"
+    LIFECYCLE_OUT_OF_ORDER = "lifecycle_out_of_order"
     EVENT_TIMESTAMP_INVALID = "event_timestamp_invalid"
     EVENT_QUANTITY_INVALID = "event_quantity_invalid"
     EVENT_MEASUREMENT_INVALID = "event_measurement_invalid"

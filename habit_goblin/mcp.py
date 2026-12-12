@@ -9,9 +9,10 @@ from typing import Any, TypeVar
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from pydantic import AnyHttpUrl
+from mcp_types import CallToolResult, InputRequiredResult
+from pydantic import AnyHttpUrl, ValidationError
 
 from habit_goblin.auth import InvalidOwnerTokenError, OwnerTokenCodec
 from habit_goblin.domain import (
@@ -24,6 +25,7 @@ from habit_goblin.domain import (
     Transition,
 )
 from habit_goblin.errors import HabitGoblinError
+from habit_goblin.inputs import HabitPatchInput
 from habit_goblin.service import HabitService
 
 _HABIT_SCOPE = "habits"
@@ -34,6 +36,23 @@ _ResultT = TypeVar("_ResultT")
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+class HabitMCPServer(MCPServer[None]):
+    """Keep Pydantic errors from embedding private request values in tool results."""
+
+    async def call_tool(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        context: Context[None, Any] | None = None,
+    ) -> CallToolResult | InputRequiredResult:
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as error:
+            if isinstance(error.__cause__, ValidationError):
+                raise ToolError("invalid_tool_arguments") from None
+            raise
 
 
 class OwnerTokenVerifier:
@@ -86,7 +105,7 @@ def create_mcp_server(
     ) = None,
 ) -> MCPServer[None]:
     """Build an authenticated MCP server without caller-controlled identity."""
-    server: MCPServer[None] = MCPServer(
+    server: MCPServer[None] = HabitMCPServer(
         name="orange-habit-goblin",
         title="Orange Habit Goblin",
         description="Owner-scoped habit lifecycle and scheduling tools.",
@@ -169,6 +188,21 @@ def register_tools(
         return _as_json(
             _domain_call(
                 lambda: service.get_habit(owner_id=owner_id, habit_id=habit_id)
+            )
+        )
+
+    @server.tool(name="habit_patch")
+    def patch_habit(habit_id: str, patch: HabitPatchInput) -> dict[str, Any]:
+        """Edit an owned habit. Cadence changes take a future effective date."""
+        owner_id = owner()
+        return _as_json(
+            _domain_call(
+                lambda: service.patch_habit(
+                    owner_id=owner_id,
+                    habit_id=habit_id,
+                    patch=patch.to_domain(),
+                    today=clock().astimezone(UTC).date(),
+                )
             )
         )
 
