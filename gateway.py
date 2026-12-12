@@ -204,6 +204,8 @@ class Handler(BaseHTTPRequestHandler):
             if required not in scopes:
                 raise Rejection(403)
         result = invoke(message, subject, version)
+        if method == "initialize" and "result" in result:
+            result["result"]["capabilities"] = {"tools": {}}
         if method == "tools/list" and "result" in result:
             listed = result["result"]["tools"]
             result["result"]["tools"] = [t for t in listed if PRODUCT + (
