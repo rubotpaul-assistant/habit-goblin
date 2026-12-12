@@ -555,3 +555,62 @@ def test_http_reminder_errors_are_stable() -> None:
     assert missing_key.json() == {"detail": "reminder_idempotency_key_required"}
     assert invalid_zone.status_code == 422
     assert invalid_zone.json() == {"detail": "timezone_invalid"}
+
+
+def test_incomplete_review_does_not_echo_submitted_text() -> None:
+    client, codec = _client()
+    headers = _authorization(codec, "owner-a")
+    habit = client.post("/v1/habits", headers=headers, json=_habit_payload()).json()
+    response = client.post(
+        f"/v1/habits/{habit['id']}/reviews",
+        headers=headers | {"Idempotency-Key": "incomplete"},
+        json={"reflection": "private synthetic prose"},
+    )
+    assert response.status_code == 422
+    assert response.json() == {"detail": "invalid_request"}
+
+
+def test_backdated_transitions_leave_reminders_and_reviews_consistent() -> None:
+    client, codec = _client()
+    headers = _authorization(codec, "owner-a")
+    habit = client.post("/v1/habits", headers=headers, json=_habit_payload()).json()
+    path = f"/v1/habits/{habit['id']}"
+    time = {"occurred_at": "2026-12-11T12:00:00+00:00"}
+    assert (
+        client.post(path + "/transitions/pause", headers=headers, json=time).status_code
+        == 200
+    )
+    earlier = "2026-12-11T03:00:00-08:00"
+    rejected = client.post(
+        path + "/transitions/resume", headers=headers, json={"occurred_at": earlier}
+    )
+    assert rejected.status_code == 409
+    assert rejected.json() == {"detail": "lifecycle_out_of_order"}
+    rejected_review = client.post(
+        path + "/reviews",
+        headers=headers | {"Idempotency-Key": "earlier"},
+        json={
+            "decision": "release",
+            "energy_answer": "low",
+            "friction_answer": "rain",
+            "reviewed_at": earlier,
+        },
+    )
+    assert rejected_review.status_code == 409
+    assert client.get(path + "/reviews", headers=headers).json() == []
+    assert client.get(path, headers=headers).json()["state"] == "paused"
+    assert len(client.get(path + "/lifecycle-history", headers=headers).json()) == 1
+    assert (
+        client.post(
+            path + "/transitions/resume", headers=headers, json=time
+        ).status_code
+        == 200
+    )
+
+
+def test_interactive_api_docs_use_a_bearer_security_scheme() -> None:
+    client, _codec = _client()
+    schema = client.get("/openapi.json").json()
+    assert schema["components"]["securitySchemes"]["OwnerToken"]["scheme"] == "bearer"
+    assert schema["paths"]["/v1/habits"]["get"]["security"] == [{"OwnerToken": []}]
+    assert "security" not in schema["paths"]["/health"]["get"]

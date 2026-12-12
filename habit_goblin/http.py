@@ -7,15 +7,15 @@ from http import HTTPStatus
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from habit_goblin.auth import InvalidOwnerTokenError, OwnerTokenCodec
 from habit_goblin.domain import (
-    Cadence,
     EventKind,
     EventPatch,
-    HabitPatch,
     ReminderPatch,
     ReviewDecision,
     Transition,
@@ -27,21 +27,8 @@ from habit_goblin.errors import (
     NotFoundError,
     ValidationError,
 )
+from habit_goblin.inputs import CadenceInput, HabitPatchInput
 from habit_goblin.service import HabitService
-
-
-class CadenceInput(BaseModel):
-    """Transport schema for a complete cadence snapshot."""
-
-    model_config = ConfigDict(extra="forbid")
-    target: float = Field(gt=0, allow_inf_nan=False)
-    target_unit: str = Field(min_length=1, max_length=100)
-    frequency_unit: str
-    days_of_week: tuple[str, ...] = ()
-
-    def to_domain(self) -> Cadence:
-        """Convert validated transport data to a domain value."""
-        return Cadence(**self.model_dump())
 
 
 class HabitCreateInput(BaseModel):
@@ -53,28 +40,6 @@ class HabitCreateInput(BaseModel):
     start_date: date
     smallest_completion_unit: float = Field(default=1.0, gt=0, allow_inf_nan=False)
     cadence: CadenceInput
-
-
-class HabitPatchInput(BaseModel):
-    """Editable Habit fields and optional effective-dated cadence."""
-
-    model_config = ConfigDict(extra="forbid")
-    name: str | None = Field(default=None, min_length=1, max_length=255)
-    intention: str | None = None
-    end_date: date | None = None
-    review_date: date | None = None
-    smallest_completion_unit: float | None = Field(default=None, gt=0)
-    cadence: CadenceInput | None = None
-    cadence_effective_on: date | None = None
-
-    def to_domain(self) -> HabitPatch:
-        """Convert validated transport data to a domain patch."""
-        values = self.model_dump(exclude={"cadence"}, exclude_unset=True)
-        if "cadence" in self.model_fields_set:
-            values["cadence"] = (
-                self.cadence.to_domain() if self.cadence is not None else None
-            )
-        return HabitPatch(**values)
 
 
 class TransitionInput(BaseModel):
@@ -212,16 +177,18 @@ def create_app(
     """Build the HTTP adapter with injected domain service and token verifier."""
     app = FastAPI(title="Orange Habit Goblin", version="0.1.0")
 
+    bearer = Depends(HTTPBearer(auto_error=False, scheme_name="OwnerToken"))
+
     def authenticated_owner(
-        authorization: Annotated[str | None, Header()] = None,
+        authorization: Annotated[HTTPAuthorizationCredentials | None, bearer],
     ) -> str:
-        if authorization is None or not authorization.startswith("Bearer "):
+        if authorization is None:
             raise HTTPException(
                 status_code=HTTPStatus.UNAUTHORIZED,
                 detail="owner_token_required",
             )
         try:
-            return tokens.verify(authorization.removeprefix("Bearer "))
+            return tokens.verify(authorization.credentials)
         except InvalidOwnerTokenError as error:
             raise HTTPException(
                 status_code=HTTPStatus.UNAUTHORIZED,
@@ -274,6 +241,12 @@ def create_app(
         return idempotency_key
 
     reminder_key = Depends(required_reminder_idempotency_key)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(
+        _request: Request, _error: RequestValidationError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": "invalid_request"})
 
     @app.exception_handler(HabitGoblinError)
     async def domain_error_handler(

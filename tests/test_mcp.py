@@ -90,6 +90,7 @@ def test_mcp_tools_never_accept_a_caller_selected_owner() -> None:
         "habit_list",
         "habit_export_data",
         "habit_get",
+        "habit_patch",
         "habit_transition",
         "habits_today",
         "habit_cadence_history",

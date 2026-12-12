@@ -17,6 +17,14 @@ derives the owner from the authenticated token and keeps schedules, events,
 reminders, and reviews together in a service-owned SQLite database. See the
 [service boundary decision](docs/adr/0001-service-boundary.md).
 
+## Try Habit Goblin with an assistant
+
+Follow the [Workshop connection guide](docs/workshop.md) to connect with a
+pilot invite. Try asking, “Create a ten-minute walk every Monday and Thursday.”
+You can edit its schedule, record a partial walk, and ask why it is due on a
+particular date. The local HTTP service also provides interactive documentation
+at `/docs`. Use **Authorize** there with an issued owner token.
+
 ## Try the scheduling rules
 
 From the repository root, run the recurrence examples against test data:

@@ -1,0 +1,37 @@
+# Try the Workshop connector
+
+Use the invite and connector instructions on the
+[Habit Goblin Workshop page](https://geoffe-gallinger.com/workshop/habit-goblin/).
+The connector URL is `https://geoffe-gallinger.com/workshop/habit-goblin/mcp`.
+Use sample habits when trying it.
+
+With a connected assistant, try these requests in order.
+
+1. “Create a ten-minute walk every Monday and Thursday, starting today.”
+2. “Which habits are due today in America/Los_Angeles? Explain why.”
+3. “Log a five-minute partial walk today at 8 a.m. Pacific.”
+4. “Rename that habit to Neighborhood walk and schedule a reminder for 8 a.m. Pacific.”
+
+The assistant can create and edit habits, pause or resume them, record and correct
+observations, review an experiment, manage reminder schedules and export your
+records. Supply an IANA time zone for calendar and reminder queries. Event times
+include a UTC offset, so backfilled observations appear on their local day.
+Future cadence changes preserve earlier dates.
+
+A reminder schedules a wall-clock occurrence. An integration must poll
+`reminders_due` during the scheduled minute and deliver any notification.
+The connector itself sends no messages. A nonexistent spring-forward time has
+no occurrence. A repeated fall-back time has one, at its first occurrence.
+
+## Workshop deployment
+
+Deploy the root Dockerfile in the same Railway environment as `creekmasons-auth`.
+Mount a persistent volume at `/data` and run one replica. Set `CLERK_ISSUER`
+to the Creekmasons Clerk issuer and `WORKSHOP_SERVICE_KEY` to the product's
+matching private authorization credential. The gateway listens on Railway's
+`PORT`, checks the product grant for each MCP request, and opens a SQLite store
+in the verified account's directory.
+
+Cloudflare routes the connector at
+`https://geoffe-gallinger.com/workshop/habit-goblin/mcp` and its
+OAuth protected-resource metadata to the service. Railway probes `/healthz`.
