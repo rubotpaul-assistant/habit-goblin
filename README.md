@@ -50,6 +50,10 @@ The ASGI factory is
 `/health`; readiness, including a database query, is available at
 `/health/ready`.
 
+Production installation, process supervision, health verification,
+backup/restore, upgrade/rollback, and incident response are documented in the
+canonical [operations runbook](docs/operations.md).
+
 The independently deployable MCP adapter uses the same service-owned database
 and signing key. Its streamable-HTTP endpoint is `/mcp`; authenticated owner
 identity comes exclusively from the bearer token and is never accepted as a
