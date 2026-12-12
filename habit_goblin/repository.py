@@ -1066,7 +1066,8 @@ class SqliteHabitRepository:
 
     def export_owner_data(self, owner_id: str) -> OwnerDataExport:
         """Snapshot the complete SQLite graph while owner writes are excluded."""
-        with self._lock:
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN")
             return _owner_data_export(self, self.list_habits(owner_id))
 
     def erase_owner_data(self, owner_id: str) -> OwnerErasureReceipt:
