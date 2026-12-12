@@ -60,7 +60,7 @@ arguments, an environment file, or source control:
 
 ```bash
 sudo -u habit-goblin \
-  /opt/habit-goblin/current/bin/python -m keyring set \
+  /opt/habit-goblin/releases/<commit-sha>/bin/python -m keyring set \
   habit-goblin owner-token-signing-key
 ```
 
@@ -85,6 +85,16 @@ the adapter's copy through the platform secret manager. Rotate both sides as
 one maintenance operation; mismatched values intentionally reject all tokens.
 
 ## Start the processes
+
+On the first installation, atomically point `current` at the configured,
+verified release after the keyring and backup checks pass. On upgrades, leave
+`current` on the serving release until the new release is ready to activate.
+
+```bash
+ln -sfn /opt/habit-goblin/releases/<commit-sha> \
+  /opt/habit-goblin/current.next
+mv -Tf /opt/habit-goblin/current.next /opt/habit-goblin/current
+```
 
 Use a process supervisor that restarts failed processes, captures stdout and
 stderr, and sends `SIGTERM` with enough time for graceful shutdown. Start the
