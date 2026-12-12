@@ -1,7 +1,7 @@
 """Persistence compatibility tests for the service-owned SQLite repository."""
 
 import sqlite3
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from threading import Barrier, Event, Thread
 
@@ -11,9 +11,11 @@ from habit_goblin.domain import (
     Cadence,
     EventKind,
     EventPatch,
+    Habit,
     HabitPatch,
     HabitState,
     LifecycleEvent,
+    OwnerDataExport,
     ReviewDecision,
     Transition,
 )
@@ -70,6 +72,124 @@ def test_habit_history_survives_repository_restart(tmp_path: Path) -> None:
         == 1
     )
     restarted_repository.close()
+
+
+def test_owner_export_survives_sqlite_restart_with_private_children(
+    tmp_path: Path,
+) -> None:
+    """Read a complete owner snapshot from service-owned durable storage."""
+    database = tmp_path / "habit-goblin.sqlite3"
+    service, repository = _service(database)
+    habit = service.create_habit(
+        owner_id="owner-a",
+        name="Morning walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=15, target_unit="minutes"),
+    )
+    event = service.create_event(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        kind=EventKind.COMPLETION,
+        occurred_at=datetime(2026, 12, 9, 20, tzinfo=UTC),
+        created_at=datetime(2026, 12, 9, 20, 1, tzinfo=UTC),
+        quantity=None,
+        unit=None,
+        note="portable private note",
+        idempotency_key="export-event",
+    )
+    review = service.review_experiment(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        energy_answer="steady",
+        friction_answer="manageable",
+        decision=ReviewDecision.KEEP,
+        reviewed_at=datetime(2026, 12, 9, 20, 2, tzinfo=UTC),
+        today=date(2026, 12, 9),
+        reflection="portable private reflection",
+        idempotency_key="export-review",
+    )
+    reminder = service.create_reminder(
+        owner_id="owner-a",
+        habit_id=habit.id,
+        local_time=time(7, 30),
+        timezone="America/Los_Angeles",
+        idempotency_key="export-reminder",
+    )
+    repository.close()
+
+    restarted, restarted_repository = _service(database)
+    exported = restarted.export_owner_data(owner_id="owner-a")
+
+    assert len(exported.habits) == 1
+    record = exported.habits[0]
+    assert record.habit.id == habit.id
+    assert record.events == (event,)
+    assert record.reviews == (review,)
+    assert record.reminders == (reminder,)
+    assert not restarted.export_owner_data(owner_id="owner-b").habits
+    restarted_repository.close()
+
+
+def test_owner_export_is_one_snapshot_across_sqlite_connections(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep a concurrent writer out until every export collection is read."""
+    database = tmp_path / "habit-goblin.sqlite3"
+    reader, reader_repository = _service(database)
+    writer, writer_repository = _service(database)
+    habit = reader.create_habit(
+        owner_id="owner-a",
+        name="Morning walk",
+        start_date=date(2026, 12, 9),
+        cadence=Cadence.daily(target=15, target_unit="minutes"),
+    )
+    habit_read = Event()
+    writer_started = Event()
+    continue_export = Event()
+    original_list_habits = reader_repository.list_habits
+    exports: list[OwnerDataExport] = []
+
+    def observed_list_habits(owner_id: str) -> list[Habit]:
+        habits = original_list_habits(owner_id)
+        habit_read.set()
+        assert continue_export.wait(timeout=5)
+        return habits
+
+    monkeypatch.setattr(reader_repository, "list_habits", observed_list_habits)
+
+    def export() -> None:
+        exports.append(reader.export_owner_data(owner_id="owner-a"))
+
+    def revise() -> None:
+        writer_started.set()
+        writer.patch_habit(
+            owner_id="owner-a",
+            habit_id=habit.id,
+            patch=HabitPatch(
+                cadence=Cadence.daily(target=30, target_unit="minutes"),
+                cadence_effective_on=date(2026, 12, 10),
+            ),
+            today=date(2026, 12, 9),
+        )
+
+    export_thread = Thread(target=export)
+    export_thread.start()
+    assert habit_read.wait(timeout=5)
+    writer_thread = Thread(target=revise)
+    writer_thread.start()
+    assert writer_started.wait(timeout=5)
+    continue_export.set()
+    export_thread.join(timeout=5)
+    writer_thread.join(timeout=5)
+
+    assert len(exports) == 1
+    exported = exports[0]
+    assert exported.habits[0].habit.version == 0
+    assert len(exported.habits[0].cadence_history) == 1
+    assert writer.get_habit(owner_id="owner-a", habit_id=habit.id).version == 1
+    reader_repository.close()
+    writer_repository.close()
 
 
 def test_habit_create_idempotency_survives_restart_and_concurrent_retries(

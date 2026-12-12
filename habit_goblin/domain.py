@@ -294,6 +294,27 @@ class OwnerErasureReceipt:
 
 
 @dataclass(frozen=True, slots=True)
+class HabitExportRecord:
+    """One Habit and every authoritative child record retained for it."""
+
+    habit: Habit
+    cadence_history: tuple[CadenceRevision, ...]
+    lifecycle_history: tuple[LifecycleEvent, ...]
+    events: tuple[HabitEvent, ...]
+    reviews: tuple[ExperimentReview, ...]
+    reminders: tuple[Reminder, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class OwnerDataExport:
+    """Portable, owner-scoped snapshot of Habit Goblin's retained domain data."""
+
+    format: str
+    format_version: int
+    habits: tuple[HabitExportRecord, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ExperimentReview:
     """Owner-authored answers and the explicit decision applied with them."""
 

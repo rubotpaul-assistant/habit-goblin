@@ -88,6 +88,7 @@ def test_mcp_tools_never_accept_a_caller_selected_owner() -> None:
     assert {tool.name for tool in tools} == {
         "habit_create",
         "habit_list",
+        "habit_export_data",
         "habit_get",
         "habit_transition",
         "habits_today",
@@ -108,6 +109,38 @@ def test_mcp_tools_never_accept_a_caller_selected_owner() -> None:
         "reminders_due",
     }
     assert all("owner_id" not in tool.input_schema["properties"] for tool in tools)
+
+
+def test_mcp_export_is_bound_to_authenticated_owner() -> None:
+    """Expose the same portable owner snapshot through the agentic interface."""
+    server, _codec = _server()
+    created = _call(
+        server,
+        "habit_create",
+        {
+            "name": "Morning walk",
+            "start_date": "2026-12-11",
+            "target": 15,
+            "target_unit": "minutes",
+            "frequency_unit": "per_day",
+        },
+        owner_id="owner-a",
+    )
+    assert created.structured_content is not None
+
+    exported = _call(server, "habit_export_data", {}, owner_id="owner-a")
+    other = _call(server, "habit_export_data", {}, owner_id="owner-b")
+
+    assert exported.structured_content is not None
+    assert exported.structured_content["format"] == "habit-goblin-export"
+    habits = exported.structured_content["habits"]
+    assert isinstance(habits, list)
+    assert habits[0]["habit"]["id"] == created.structured_content["id"]
+    assert other.structured_content == {
+        "format": "habit-goblin-export",
+        "format_version": 1,
+        "habits": [],
+    }
 
 
 def test_mcp_lifecycle_and_today_are_owner_scoped() -> None:
