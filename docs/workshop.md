@@ -25,10 +25,14 @@ no occurrence. A repeated fall-back time has one, at its first occurrence.
 
 ## Workshop deployment
 
-Deploy the root Dockerfile in the same Railway environment as `creekmasons-auth`.
-Mount a persistent volume at `/data` and run one replica. Set `CLERK_ISSUER`
-to the Creekmasons Clerk issuer and `WORKSHOP_SERVICE_KEY` to the product's
-matching private authorization credential. The gateway listens on Railway's
+Deploy the root Dockerfile on Railway. Mount a persistent volume at `/data` and
+run one replica. Set `CLERK_ISSUER` to the Creekmasons Clerk issuer and
+`WORKSHOP_SERVICE_KEY` to the product's matching private authorization
+credential. Left alone, the gateway calls `creekmasons-auth` on the private
+network of its own Railway environment. When the account service runs
+elsewhere, set `CREEKMASONS_PRIVATE_ORIGIN` to its HTTPS origin. Plain HTTP is
+accepted only for a `*.railway.internal` address, because the token and the
+service key travel on that connection. The gateway listens on Railway's
 `PORT`, checks the product grant for each MCP request, and opens a SQLite store
 in the verified account's directory.
 
