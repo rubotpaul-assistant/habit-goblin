@@ -39,3 +39,40 @@ in the verified account's directory.
 Cloudflare routes the connector at
 `https://geoffe-gallinger.com/workshop/habit-goblin/mcp` and its
 OAuth protected-resource metadata to the service. Railway probes `/healthz`.
+
+## Signing in with an Adepthood account
+
+The gateway can serve a second connector address, where a person signs in with
+their Adepthood account. It is off until both of these variables are set.
+
+- `ADEPTHOOD_ORIGIN` is Adepthood's HTTPS origin, with no path and no trailing
+  slash.
+- `ADEPTHOOD_RESOURCE_URL` is the second connector address. It is an HTTPS URL
+  whose path ends in `/mcp`, such as
+  `https://geoffe-gallinger.com/workshop/habit-goblin/adepthood/mcp`.
+
+With both unset, the gateway serves only the Workshop address and nothing
+changes for Workshop testers. With only one set, or with a value it cannot use,
+the gateway refuses to start.
+
+Adepthood signs the person in and holds their habits. The gateway cannot read
+an Adepthood token, so it asks Adepthood about the token on every request.
+Habit Goblin stores nothing for that person. It keeps no SQLite file and no
+account directory, and it writes no token to disk or to a log.
+
+Two tools exist at that address.
+
+- `habits_today` lists today's habits as Adepthood shows them. It needs the
+  `habits:read` scope.
+- `habit_event_record` records a completion or a partial. It needs the
+  `habits:write` scope. The day recorded is the date of `occurred_at` in the
+  offset the caller sent. It takes no note and no unit, and it does not record
+  a miss, a rest or a skip: Adepthood has no agreed record for those yet.
+
+The address also asks for `offline_access`, so that an assistant can stay
+signed in. The person chooses that on Adepthood's page.
+
+The other Workshop tools are not offered there. The address must be routed to
+this service before an assistant can reach it.
+[ADR 0002](adr/0002-adepthood-accounts-use-adepthood-records.md) records the
+decision.

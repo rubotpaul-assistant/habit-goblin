@@ -2,6 +2,10 @@
 
 Status: Accepted by the product owner on 2026-12-09.
 
+Superseded in part by [ADR 0002](0002-adepthood-accounts-use-adepthood-records.md),
+proposed on 2026-12-18: for a person who signs in with an Adepthood account,
+Adepthood holds the habits. Everything below still applies to Workshop accounts.
+
 ## Context
 
 Orange Habit Goblin needs an agent-facing MCP interface and independent delivery
