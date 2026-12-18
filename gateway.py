@@ -15,6 +15,7 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 PRODUCT = os.environ["WORKSHOP_PRODUCT"]
@@ -48,6 +49,77 @@ ACCOUNT_PORT = ACCOUNT.port  # Reading it here refuses a port that cannot exist.
 MAX_INPUT = 256 * 1024
 CAPACITY = threading.BoundedSemaphore(12)
 VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
+
+
+class Resource(NamedTuple):
+    """One protected MCP address: who signs people in and what it may run."""
+
+    path: str
+    metadata: str
+    origin: str
+    issuer: str
+    product: str
+    scopes: tuple
+    read_tools: frozenset
+    command: tuple
+    stateless: bool
+
+    def needs(self, tool):
+        return self.product + (":read" if tool in self.read_tools else ":write")
+
+
+def adepthood(origin, address):
+    """Describe the address where people sign in with an Adepthood account."""
+    bare = r"https://[a-zA-Z0-9.-]+(?::([0-9]{1,5}))?"
+    issuer = re.fullmatch(bare, origin or "")
+    # A path segment starts with a letter or a digit, so this address cannot
+    # be the metadata address of the Workshop one.
+    served = re.fullmatch(
+        f"({bare})((?:/[a-zA-Z0-9][a-zA-Z0-9._~-]*)*/mcp)", address or ""
+    )
+    if (
+        not issuer
+        or not served
+        or served[3] == PATH
+        or any(int(port or 0) > 65535 for port in (issuer[1], served[2]))
+    ):
+        raise RuntimeError("Adepthood resource configuration is missing or malformed")
+    tools = os.getenv("ADEPTHOOD_READ_TOOLS", "habits_today")
+    run = os.getenv("ADEPTHOOD_COMMAND", "python -I -m habit_goblin.adepthood_workshop")
+    return Resource(
+        path=served[3],
+        metadata="/.well-known/oauth-protected-resource" + served[3],
+        origin=served[1],
+        issuer=origin,
+        product="habits",
+        scopes=("habits:read", "habits:write"),
+        read_tools=frozenset(tools.split(",")),
+        command=tuple(shlex.split(run)),
+        stateless=True,
+    )
+
+
+WORKSHOP = Resource(
+    PATH,
+    METADATA,
+    ORIGIN,
+    ISSUER,
+    PRODUCT,
+    tuple(SCOPES),
+    READ_TOOLS,
+    tuple(COMMAND),
+    STATELESS,
+)
+# Adepthood mode is a second address that is served only when both variables
+# are set. Adepthood signs people in there and holds their habits; this
+# service cannot read their tokens and stores nothing for them.
+ADEPTHOOD = None
+if "ADEPTHOOD_ORIGIN" in os.environ or "ADEPTHOOD_RESOURCE_URL" in os.environ:
+    ADEPTHOOD = adepthood(
+        os.getenv("ADEPTHOOD_ORIGIN"), os.getenv("ADEPTHOOD_RESOURCE_URL")
+    )
+RESOURCES = {resource.path: resource for resource in (WORKSHOP, ADEPTHOOD) if resource}
+DESCRIBED = {resource.metadata: resource for resource in RESOURCES.values()}
 
 
 class RequestError(Exception):
@@ -93,7 +165,43 @@ def authorize(bearer):
         client.close()
 
 
-async def exchange(directory, message, version):
+def authorize_adepthood(bearer):
+    found = re.fullmatch(r"(?i:Bearer) ([A-Za-z0-9._-]{1,4000})", bearer)
+    if not found:
+        raise RequestError(401)
+    # Only Adepthood can read its tokens, so it is asked about each one.
+    address = urlsplit(ADEPTHOOD.issuer)
+    client = http.client.HTTPSConnection(address.hostname, address.port, timeout=8)
+    try:
+        client.request(
+            "GET",
+            "/agents/habits/session",
+            headers={"Authorization": "Bearer " + found[1]},
+        )
+        response = client.getresponse()
+        if response.status != 200:
+            raise RequestError(
+                response.status if response.status in (401, 403) else 503
+            )
+        scopes = json.loads(response.read(16384))["scopes"]
+        if not isinstance(scopes, list):
+            raise ValueError("invalid session")
+        return found[1], set(scopes).intersection(ADEPTHOOD.scopes)
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+        raise RequestError(503) from None
+    finally:
+        client.close()
+
+
+def admit(resource, bearer):
+    """Return the account directory, the scopes and any token the tools need."""
+    if resource is ADEPTHOOD:
+        token, scopes = authorize_adepthood(bearer)
+        return None, scopes, token
+    return *authorize(bearer), None
+
+
+async def exchange(directory, message, version, resource=WORKSHOP, token=None):
     # The tool process needs the account directory and runtime paths only.
     env = {
         name: os.environ[name]
@@ -101,8 +209,12 @@ async def exchange(directory, message, version):
         if name in os.environ
     }
     env.update(HOME=str(directory), WORKSHOP_DATA_DIR=str(directory))
+    if token:
+        # The environment is the one place the token is handed over: it is
+        # not in the command line, in a file or in a log.
+        env.update(ADEPTHOOD_ORIGIN=resource.issuer, ADEPTHOOD_ACCESS_TOKEN=token)
     child = await asyncio.create_subprocess_exec(
-        *COMMAND,
+        *resource.command,
         cwd=directory,
         env=env,
         stdin=subprocess.PIPE,
@@ -150,9 +262,9 @@ async def exchange(directory, message, version):
         await child.communicate()
 
 
-def invoke(message, subject, version):
+def invoke(message, subject, version, resource=WORKSHOP, token=None):
     with contextlib.ExitStack() as stack:
-        if STATELESS:
+        if resource.stateless:
             directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         else:
             directory = Path("/data") / subject
@@ -164,7 +276,9 @@ def invoke(message, subject, version):
                 raise RequestError(429) from None
         try:
             return asyncio.run(
-                asyncio.wait_for(exchange(directory, message, version), 20)
+                asyncio.wait_for(
+                    exchange(directory, message, version, resource, token), 20
+                )
             )
         except (
             ValueError,
@@ -232,21 +346,23 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.partition("?")[0]
         if path == "/healthz" and self.command in ("HEAD", "GET"):
             return self.reply(200, {"ok": True})
-        if path == METADATA and self.command in ("HEAD", "GET"):
+        if path in DESCRIBED and self.command in ("HEAD", "GET"):
+            resource = DESCRIBED[path]
             return self.reply(
                 200,
                 {
-                    "resource": ORIGIN + PATH,
-                    "authorization_servers": [ISSUER],
-                    "scopes_supported": SCOPES,
+                    "resource": resource.origin + resource.path,
+                    "authorization_servers": [resource.issuer],
+                    "scopes_supported": resource.scopes,
                     "bearer_methods_supported": ["header"],
                 },
             )
-        if path != PATH:
+        if path not in RESOURCES:
             raise RequestError(404)
-        if self.headers.get("Origin", ORIGIN) != ORIGIN:
+        resource = RESOURCES[path]
+        if self.headers.get("Origin", resource.origin) != resource.origin:
             raise RequestError(403)
-        subject, scopes = authorize(self.headers.get("Authorization", ""))
+        subject, scopes, token = admit(resource, self.headers.get("Authorization", ""))
         if not scopes:
             raise RequestError(403)
         if self.command != "POST":
@@ -280,19 +396,15 @@ class Handler(BaseHTTPRequestHandler):
             params = message.get("params")
             if not isinstance(params, dict) or not isinstance(params.get("name"), str):
                 raise RequestError(400)
-            required = PRODUCT + (":read" if params["name"] in READ_TOOLS else ":write")
-            if required not in scopes:
+            if resource.needs(params["name"]) not in scopes:
                 raise RequestError(403)
-        result = invoke(message, subject, version)
+        result = invoke(message, subject, version, resource, token)
         if method == "initialize" and "result" in result:
             result["result"]["capabilities"] = {"tools": {}}
         if method == "tools/list" and "result" in result:
             listed = result["result"]["tools"]
             result["result"]["tools"] = [
-                t
-                for t in listed
-                if PRODUCT + (":read" if t["name"] in READ_TOOLS else ":write")
-                in scopes
+                t for t in listed if resource.needs(t["name"]) in scopes
             ]
         return self.reply(200, result)
 
@@ -304,9 +416,10 @@ class Handler(BaseHTTPRequestHandler):
         except RequestError as error:
             headers = {}
             if error.status == 401:
+                resource = RESOURCES.get(self.path.partition("?")[0], WORKSHOP)
                 headers["WWW-Authenticate"] = (
-                    f'Bearer resource_metadata="{ORIGIN}{METADATA}", '
-                    f'scope="{" ".join(SCOPES)}"'
+                    f'Bearer resource_metadata="{resource.origin}{resource.metadata}", '
+                    f'scope="{" ".join(resource.scopes)}"'
                 )
             self.reply(error.status, **headers)
         except (ValueError, RecursionError):
