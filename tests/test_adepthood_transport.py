@@ -24,7 +24,7 @@ TOKEN = "header.payload-part.signature_part"
 BEARER = {"Authorization": "Bearer " + TOKEN}
 CHALLENGE = (
     f'Bearer resource_metadata="https://connector.example{DISCOVERY}", '
-    'scope="habits:read habits:write"'
+    'scope="habits:read habits:write offline_access"'
 )
 LISTING = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
 NAMES = ("habits_today", "habit_event_record")
@@ -222,7 +222,7 @@ class AdepthoodResourceTests(unittest.TestCase):
             {
                 "resource": RESOURCE,
                 "authorization_servers": [ADEPTHOOD],
-                "scopes_supported": ["habits:read", "habits:write"],
+                "scopes_supported": ["habits:read", "habits:write", "offline_access"],
                 "bearer_methods_supported": ["header"],
             },
         )

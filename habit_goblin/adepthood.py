@@ -24,6 +24,7 @@ _CODE_BY_STATUS = {
     429: "rate_limited",
 }
 _FIRST_ERROR_STATUS = 400
+_FIRST_SERVER_ERROR_STATUS = 500
 # Adepthood names a refusal with a short code. Any other text it sends could
 # hold a habit name, so it is never passed on.
 _STABLE_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
@@ -44,12 +45,15 @@ class AdepthoodError(Exception):
         self.code = code
 
 
+# A miss, a rest and a skip are not kinds here. Adepthood has no agreed record
+# for them yet (ADR 0002), so they are not offered where they could not be
+# kept. This is a comment, not the docstring, because the docstring is shown to
+# the assistant in the tool's schema.
 class CompletionKind(StrEnum):
     """What Adepthood can record for one habit on one day."""
 
     COMPLETION = "completion"
     PARTIAL = "partial"
-    MISS = "miss"
 
 
 def _decoded(response: httpx2.Response) -> object:
@@ -84,15 +88,11 @@ class AdepthoodHabitsClient:
         *,
         habit_id: int,
         completed_on: date,
-        did_complete: bool,
         completed_units: float | None,
         idempotency_key: str,
     ) -> dict[str, Any]:
         """Record one day of a habit and return Adepthood's receipt."""
-        body: dict[str, Any] = {
-            "completed_on": completed_on.isoformat(),
-            "did_complete": did_complete,
-        }
+        body: dict[str, Any] = {"completed_on": completed_on.isoformat()}
         if completed_units is not None:
             body["completed_units"] = completed_units
         return self._call(
@@ -114,6 +114,9 @@ class AdepthoodHabitsClient:
         # error would keep the request, and its Authorization header, reachable.
         response = self._send(method, path, body, headers or {})
         if response is None:
+            raise AdepthoodError(_UNAVAILABLE)
+        if response.status_code >= _FIRST_SERVER_ERROR_STATUS:
+            # A fault on Adepthood's side is not a refusal of this request.
             raise AdepthoodError(_UNAVAILABLE)
         if response.status_code >= _FIRST_ERROR_STATUS:
             raise AdepthoodError(_refusal_code(response))
@@ -157,10 +160,6 @@ def _header_key(idempotency_key: str) -> str:
 
 
 def _completed_units(kind: CompletionKind, quantity: float | None) -> float | None:
-    if kind is CompletionKind.MISS:
-        if quantity is not None:
-            raise ToolError("quantity_not_allowed")
-        return None
     if quantity is None:
         if kind is CompletionKind.PARTIAL:
             raise ToolError("quantity_required")
@@ -193,13 +192,14 @@ def register_adepthood_tools(
         idempotency_key: str,
         quantity: float | None = None,
     ) -> dict[str, Any]:
-        """Record a completion, a partial or a miss in the person's Adepthood account.
+        """Record a completion or a partial in the person's Adepthood account.
 
         Use a habit_id from habits_today. occurred_at must carry a UTC offset;
         its calendar date in that offset is the day recorded. quantity is in
-        the unit of the habit's goals: optional for a completion, required for
-        a partial and not allowed for a miss. Repeating a call with the same
-        idempotency_key does not record it twice.
+        the unit of the habit's goals: optional for a completion and required
+        for a partial. Adepthood chooses which of the habit's goals it counts
+        toward. Repeating a call with the same idempotency_key does not record
+        it twice.
         """
         if occurred_at.utcoffset() is None:
             raise ToolError("occurred_at_offset_required")
@@ -209,7 +209,6 @@ def register_adepthood_tools(
             lambda: client.record_completion(
                 habit_id=habit_id,
                 completed_on=occurred_at.date(),
-                did_complete=kind is not CompletionKind.MISS,
                 completed_units=units,
                 idempotency_key=key,
             )

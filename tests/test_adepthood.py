@@ -117,7 +117,6 @@ def _complete(client: AdepthoodHabitsClient, units: float | None = 10.0) -> Any:
     return client.record_completion(
         habit_id=12,
         completed_on=date(2026, 12, 17),
-        did_complete=True,
         completed_units=units,
         idempotency_key="sit-2026-12-17",
     )
@@ -152,7 +151,6 @@ def test_record_completion_posts_the_day_under_the_idempotency_key() -> None:
     assert request.headers["Content-Type"] == "application/json"
     assert adepthood.sent == {
         "completed_on": "2026-12-17",
-        "did_complete": True,
         "completed_units": 10.0,
     }
     assert answer == RECEIPT
@@ -163,7 +161,7 @@ def test_record_completion_leaves_out_units_that_were_not_given() -> None:
 
     _complete(_client(adepthood), units=None)
 
-    assert adepthood.sent == {"completed_on": "2026-12-17", "did_complete": True}
+    assert adepthood.sent == {"completed_on": "2026-12-17"}
 
 
 @pytest.mark.parametrize(
@@ -174,7 +172,7 @@ def test_record_completion_leaves_out_units_that_were_not_given() -> None:
         (403, {"json": {"detail": "insufficient_scope"}}, None),
         (404, {"json": {"detail": "habit_not_found"}}, None),
         (409, {"json": {"detail": "idempotency_key_reused"}}, None),
-        (503, {"json": {"detail": "maintenance"}}, None),
+        (503, {"json": {"detail": "maintenance"}}, "adepthood_unavailable"),
         (401, {"content": b""}, "unauthorized"),
         (401, {"json": {"detail": "Could not validate credentials"}}, "unauthorized"),
         (403, {"text": "<html>Forbidden</html>"}, "forbidden"),
@@ -185,7 +183,7 @@ def test_record_completion_leaves_out_units_that_were_not_given() -> None:
         (400, {"json": {"detail": "x" * 65}}, "adepthood_rejected"),
         (400, {"json": {"detail": "trailing_newline\n"}}, "adepthood_rejected"),
         (400, {"json": [HABIT_NAME]}, "adepthood_rejected"),
-        (500, {"text": HABIT_NAME}, "adepthood_rejected"),
+        (500, {"text": HABIT_NAME}, "adepthood_unavailable"),
     ],
 )
 def test_a_refusal_carries_adepthoods_code_or_one_named_by_its_status(
@@ -318,24 +316,16 @@ def test_an_event_belongs_to_the_callers_local_day(occurred_at: str, day: str) -
 
     answer = _record(adepthood, occurred_at=occurred_at)
 
-    assert adepthood.sent == {"completed_on": day, "did_complete": True}
+    assert adepthood.sent == {"completed_on": day}
     assert answer == RECEIPT
 
 
 @pytest.mark.parametrize(
     ("event", "body"),
     [
-        ({"kind": "completion"}, {"did_complete": True}),
-        (
-            {"kind": "completion", "quantity": 10},
-            {"did_complete": True, "completed_units": 10.0},
-        ),
-        (
-            {"kind": "partial", "quantity": 2.5},
-            {"did_complete": True, "completed_units": 2.5},
-        ),
-        ({"kind": "miss"}, {"did_complete": False}),
-        ({"kind": "miss", "quantity": None}, {"did_complete": False}),
+        ({"kind": "completion"}, {}),
+        ({"kind": "completion", "quantity": 10}, {"completed_units": 10.0}),
+        ({"kind": "partial", "quantity": 2.5}, {"completed_units": 2.5}),
     ],
 )
 def test_each_kind_becomes_one_completion_request(
@@ -357,8 +347,6 @@ def test_each_kind_becomes_one_completion_request(
     [
         ({"occurred_at": "2026-12-17T23:58:00"}, "occurred_at_offset_required"),
         ({"kind": "partial"}, "quantity_required"),
-        ({"kind": "miss", "quantity": 1}, "quantity_not_allowed"),
-        ({"kind": "miss", "quantity": 0}, "quantity_not_allowed"),
         ({"kind": "completion", "quantity": 0}, "quantity_must_be_positive"),
         ({"kind": "completion", "quantity": -1}, "quantity_must_be_positive"),
         ({"kind": "partial", "quantity": 0}, "quantity_must_be_positive"),
@@ -378,6 +366,16 @@ def test_an_event_adepthood_cannot_hold_is_refused_before_it_is_sent(
 
     with pytest.raises(ToolError, match=rf": {code}$"):
         _record(adepthood, **event)
+
+    assert not adepthood.requests
+
+
+@pytest.mark.parametrize("kind", ["miss", "rest", "skip"])
+def test_a_kind_adepthood_has_no_record_for_is_not_offered(kind: str) -> None:
+    adepthood = Adepthood()
+
+    with pytest.raises(ToolError):
+        _record(adepthood, kind=kind)
 
     assert not adepthood.requests
 

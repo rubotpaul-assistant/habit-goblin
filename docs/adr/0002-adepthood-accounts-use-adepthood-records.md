@@ -64,5 +64,5 @@ Two facts shape the answer:
 - The new address must be routed by the personal site's worker and the
   Workshop ingress before an assistant can reach it. Both are outside this
   repository.
-- `httpx` becomes a declared dependency (it is already installed as a
+- `httpx2` becomes a declared dependency (it is already installed as a
   dependency of the MCP SDK).

@@ -64,9 +64,13 @@ Two tools exist at that address.
 
 - `habits_today` lists today's habits as Adepthood shows them. It needs the
   `habits:read` scope.
-- `habit_event_record` records a completion, a partial or a miss. It needs the
+- `habit_event_record` records a completion or a partial. It needs the
   `habits:write` scope. The day recorded is the date of `occurred_at` in the
-  offset the caller sent. It takes no note and no unit.
+  offset the caller sent. It takes no note and no unit, and it does not record
+  a miss, a rest or a skip: Adepthood has no agreed record for those yet.
+
+The address also asks for `offline_access`, so that an assistant can stay
+signed in. The person chooses that on Adepthood's page.
 
 The other Workshop tools are not offered there. The address must be routed to
 this service before an assistant can reach it.

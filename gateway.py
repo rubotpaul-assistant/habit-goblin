@@ -63,6 +63,9 @@ class Resource(NamedTuple):
     read_tools: frozenset
     command: tuple
     stateless: bool
+    # What an assistant is told to ask for when it signs a person in. This can
+    # name more than the tools check: staying signed in is not a tool scope.
+    asks: tuple
 
     def needs(self, tool):
         return self.product + (":read" if tool in self.read_tools else ":write")
@@ -96,6 +99,9 @@ def adepthood(origin, address):
         read_tools=frozenset(tools.split(",")),
         command=tuple(shlex.split(run)),
         stateless=True,
+        # Without offline_access Adepthood issues no refresh token, and the
+        # person would sign in again every ten minutes.
+        asks=("habits:read", "habits:write", "offline_access"),
     )
 
 
@@ -109,6 +115,7 @@ WORKSHOP = Resource(
     READ_TOOLS,
     tuple(COMMAND),
     STATELESS,
+    tuple(SCOPES),
 )
 # Adepthood mode is a second address that is served only when both variables
 # are set. Adepthood signs people in there and holds their habits; this
@@ -353,7 +360,7 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "resource": resource.origin + resource.path,
                     "authorization_servers": [resource.issuer],
-                    "scopes_supported": resource.scopes,
+                    "scopes_supported": resource.asks,
                     "bearer_methods_supported": ["header"],
                 },
             )
@@ -419,7 +426,7 @@ class Handler(BaseHTTPRequestHandler):
                 resource = RESOURCES.get(self.path.partition("?")[0], WORKSHOP)
                 headers["WWW-Authenticate"] = (
                     f'Bearer resource_metadata="{resource.origin}{resource.metadata}", '
-                    f'scope="{" ".join(resource.scopes)}"'
+                    f'scope="{" ".join(resource.asks)}"'
                 )
             self.reply(error.status, **headers)
         except (ValueError, RecursionError):
