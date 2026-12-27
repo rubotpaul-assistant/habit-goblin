@@ -11,7 +11,7 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp_types import CallToolResult, InputRequiredResult
+from mcp_types import CallToolResult, InputRequiredResult, ToolAnnotations
 from pydantic import AnyHttpUrl, ValidationError
 
 from habit_goblin.auth import InvalidOwnerTokenError, OwnerTokenCodec
@@ -32,6 +32,17 @@ _HABIT_SCOPE = "habits"
 _DEFAULT_ISSUER_URL = AnyHttpUrl("https://habit-goblin.local")
 _DEFAULT_RESOURCE_URL = AnyHttpUrl("https://habit-goblin.local/mcp")
 _ResultT = TypeVar("_ResultT")
+# Clients use these to decide when to ask first. A change that replaces, ends or
+# erases something counts as destructive; adding something new does not.
+READ = ToolAnnotations(
+    read_only_hint=True, destructive_hint=False, open_world_hint=False
+)
+ADD = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, open_world_hint=False
+)
+CHANGE = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, open_world_hint=False
+)
 
 
 def _utc_now() -> datetime:
@@ -131,7 +142,7 @@ def register_tools(
 ) -> MCPServer[None]:
     """Register the same tools for owner-bound HTTP and private stdio transports."""
 
-    @server.tool(name="habit_create")
+    @server.tool(name="habit_create", title="Create a habit", annotations=ADD)
     def create_habit(
         name: str,
         start_date: date,
@@ -164,7 +175,7 @@ def register_tools(
             )
         )
 
-    @server.tool(name="habit_list")
+    @server.tool(name="habit_list", title="List habits", annotations=READ)
     def list_habits() -> list[dict[str, Any]]:
         """List every Habit owned by the authenticated owner."""
         owner_id = owner()
@@ -173,7 +184,7 @@ def register_tools(
             for habit in _domain_call(lambda: service.list_habits(owner_id=owner_id))
         ]
 
-    @server.tool(name="habit_export_data")
+    @server.tool(name="habit_export_data", title="Export habit data", annotations=READ)
     def export_owner_data() -> dict[str, Any]:
         """Export the authenticated owner's complete authoritative Habit data."""
         owner_id = owner()
@@ -181,7 +192,7 @@ def register_tools(
             _domain_call(lambda: service.export_owner_data(owner_id=owner_id))
         )
 
-    @server.tool(name="habit_get")
+    @server.tool(name="habit_get", title="Open a habit", annotations=READ)
     def get_habit(habit_id: str) -> dict[str, Any]:
         """Get one Habit owned by the authenticated owner."""
         owner_id = owner()
@@ -191,7 +202,7 @@ def register_tools(
             )
         )
 
-    @server.tool(name="habit_patch")
+    @server.tool(name="habit_patch", title="Edit a habit", annotations=CHANGE)
     def patch_habit(habit_id: str, patch: HabitPatchInput) -> dict[str, Any]:
         """Edit an owned habit. Cadence changes take a future effective date."""
         owner_id = owner()
@@ -206,7 +217,11 @@ def register_tools(
             )
         )
 
-    @server.tool(name="habit_transition")
+    @server.tool(
+        name="habit_transition",
+        title="Pause, resume or archive a habit",
+        annotations=CHANGE,
+    )
     def transition_habit(
         habit_id: str,
         transition: Transition,
@@ -225,7 +240,7 @@ def register_tools(
             )
         )
 
-    @server.tool(name="habits_today")
+    @server.tool(name="habits_today", title="See what's due today", annotations=READ)
     def today(timezone: str, local_date: date | None = None) -> dict[str, Any]:
         """Evaluate owned Habits on a trusted local calendar date."""
         owner_id = owner()
@@ -239,7 +254,9 @@ def register_tools(
             )
         )
 
-    @server.tool(name="habit_cadence_history")
+    @server.tool(
+        name="habit_cadence_history", title="See schedule changes", annotations=READ
+    )
     def cadence_history(habit_id: str) -> list[dict[str, Any]]:
         """List effective cadence revisions for one owned Habit."""
         owner_id = owner()
@@ -253,7 +270,11 @@ def register_tools(
             )
         ]
 
-    @server.tool(name="habit_lifecycle_history")
+    @server.tool(
+        name="habit_lifecycle_history",
+        title="See pauses and restarts",
+        annotations=READ,
+    )
     def lifecycle_history(habit_id: str) -> list[dict[str, Any]]:
         """List explicit lifecycle transitions for one owned Habit."""
         owner_id = owner()
@@ -267,7 +288,7 @@ def register_tools(
             )
         ]
 
-    @server.tool(name="habit_event_record")
+    @server.tool(name="habit_event_record", title="Record a check-off", annotations=ADD)
     def record_event(
         habit_id: str,
         kind: EventKind,
@@ -295,7 +316,9 @@ def register_tools(
             )
         )
 
-    @server.tool(name="habit_events_list")
+    @server.tool(
+        name="habit_events_list", title="List what was recorded", annotations=READ
+    )
     def list_events(habit_id: str) -> list[dict[str, Any]]:
         """List explicit observations for an owned Habit."""
         owner_id = owner()
@@ -306,7 +329,9 @@ def register_tools(
             )
         ]
 
-    @server.tool(name="habit_event_correct")
+    @server.tool(
+        name="habit_event_correct", title="Correct a record", annotations=CHANGE
+    )
     def correct_event(
         habit_id: str,
         event_id: str,
@@ -339,7 +364,7 @@ def register_tools(
             )
         )
 
-    @server.tool(name="habit_event_delete")
+    @server.tool(name="habit_event_delete", title="Delete a record", annotations=CHANGE)
     def delete_event(
         habit_id: str,
         event_id: str,
@@ -360,7 +385,7 @@ def register_tools(
             )
         )
 
-    @server.tool(name="habit_review_record")
+    @server.tool(name="habit_review_record", title="Review a habit", annotations=CHANGE)
     def record_review(
         habit_id: str,
         energy_answer: str,
@@ -406,7 +431,7 @@ def register_tools(
             )
         )
 
-    @server.tool(name="habit_reviews_list")
+    @server.tool(name="habit_reviews_list", title="List reviews", annotations=READ)
     def list_reviews(habit_id: str) -> list[dict[str, Any]]:
         """List experiment decisions for an owned Habit."""
         owner_id = owner()
@@ -417,7 +442,7 @@ def register_tools(
             )
         ]
 
-    @server.tool(name="habit_review_get")
+    @server.tool(name="habit_review_get", title="Open a review", annotations=READ)
     def get_review(habit_id: str, review_id: str) -> dict[str, Any]:
         """Get one experiment decision for an owned Habit."""
         owner_id = owner()
@@ -431,7 +456,11 @@ def register_tools(
             )
         )
 
-    @server.tool(name="habit_review_reflection_purge")
+    @server.tool(
+        name="habit_review_reflection_purge",
+        title="Erase a review's notes",
+        annotations=CHANGE,
+    )
     def purge_review_reflection(habit_id: str, review_id: str) -> dict[str, Any]:
         """Purge private review prose while retaining decision history."""
         owner_id = owner()
@@ -445,7 +474,9 @@ def register_tools(
             )
         )
 
-    @server.tool(name="habit_reminder_create")
+    @server.tool(
+        name="habit_reminder_create", title="Create a reminder", annotations=ADD
+    )
     def create_reminder(
         habit_id: str,
         local_time: time,
@@ -466,7 +497,7 @@ def register_tools(
             )
         )
 
-    @server.tool(name="habit_reminders_list")
+    @server.tool(name="habit_reminders_list", title="List reminders", annotations=READ)
     def list_reminders(habit_id: str) -> list[dict[str, Any]]:
         """List wall-clock reminders for an owned Habit."""
         owner_id = owner()
@@ -477,7 +508,9 @@ def register_tools(
             )
         ]
 
-    @server.tool(name="habit_reminder_update")
+    @server.tool(
+        name="habit_reminder_update", title="Change a reminder", annotations=CHANGE
+    )
     def update_reminder(
         habit_id: str,
         reminder_id: str,
@@ -501,7 +534,9 @@ def register_tools(
             )
         )
 
-    @server.tool(name="habit_reminder_delete")
+    @server.tool(
+        name="habit_reminder_delete", title="Delete a reminder", annotations=CHANGE
+    )
     def delete_reminder(
         habit_id: str,
         reminder_id: str,
@@ -522,7 +557,7 @@ def register_tools(
             )
         )
 
-    @server.tool(name="reminders_due")
+    @server.tool(name="reminders_due", title="See reminders due now", annotations=READ)
     def reminders_due() -> dict[str, Any]:
         """Evaluate due reminder occurrences at the trusted service clock."""
         owner_id = owner()

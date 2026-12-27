@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from base64 import b64decode
 from pathlib import Path
 from typing import Any
 
@@ -10,10 +11,8 @@ import pytest
 from mcp import ClientSession, StdioServerParameters, stdio_client
 
 
-async def _call(
-    directory: Path, name: str, arguments: dict[str, Any]
-) -> dict[str, Any]:
-    parameters = StdioServerParameters(
+def _parameters(directory: Path) -> StdioServerParameters:
+    return StdioServerParameters(
         command=sys.executable,
         args=["-m", "habit_goblin.workshop"],
         cwd=directory,
@@ -22,6 +21,12 @@ async def _call(
             "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
         },
     )
+
+
+async def _call(
+    directory: Path, name: str, arguments: dict[str, Any]
+) -> dict[str, Any]:
+    parameters = _parameters(directory)
     async with (
         stdio_client(parameters) as (reader, writer),
         ClientSession(reader, writer) as client,
@@ -32,6 +37,29 @@ async def _call(
     assert not result.is_error
     assert isinstance(result.structured_content, dict)
     return result.structured_content
+
+
+@pytest.mark.asyncio
+async def test_workshop_introduces_itself_with_an_icon_and_titled_tools(
+    tmp_path: Path,
+) -> None:
+    async with (
+        stdio_client(_parameters(tmp_path)) as (reader, writer),
+        ClientSession(reader, writer) as client,
+    ):
+        handshake = await client.initialize()
+        tools = (await client.list_tools()).tools
+    # Claude's limits: one inline PNG, 64 to 128 px, under 10 KB, in a serverInfo
+    # under about 16,000 characters.
+    icon = (handshake.server_info.icons or [])[0]
+    png = b64decode(icon.src.removeprefix("data:image/png;base64,"))
+    assert png[1:4] == b"PNG"
+    assert (int.from_bytes(png[16:20]), int.from_bytes(png[20:24])) == (128, 128)
+    assert len(png) < 10_000
+    assert len(handshake.server_info.model_dump_json()) < 16_000
+    assert "Habit Goblin" in (handshake.instructions or "")
+    assert all(tool.title for tool in tools)
+    assert all(tool.annotations for tool in tools)
 
 
 @pytest.mark.asyncio

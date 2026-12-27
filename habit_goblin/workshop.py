@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from habit_goblin.identity import DESCRIPTION, ICONS, INSTRUCTIONS, WEBSITE_URL
 from habit_goblin.mcp import HabitMCPServer, register_tools
 from habit_goblin.repository import SqliteHabitRepository
 from habit_goblin.service import HabitService
@@ -16,7 +17,15 @@ def main() -> None:
     if not data_dir.is_absolute() or not data_dir.is_dir():
         raise ValueError("WORKSHOP_DATA_DIR must be an existing absolute directory")
     with SqliteHabitRepository(data_dir / "habit.sqlite3") as repository:
-        server = HabitMCPServer(name="habit-goblin", version="0.1.0")
+        server = HabitMCPServer(
+            name="habit-goblin",
+            title="Habit Goblin",
+            description=DESCRIPTION,
+            instructions=INSTRUCTIONS,
+            website_url=WEBSITE_URL,
+            icons=ICONS,
+            version="0.1.0",
+        )
         register_tools(server, HabitService(repository), lambda: data_dir.name)
         server.run(transport="stdio")
 
