@@ -15,7 +15,7 @@ INSTRUCTIONS = (
     "for the signed-in account. Asking what is due needs the person's IANA time zone, "
     "such as America/Los_Angeles. A day with nothing recorded is blank, not a miss. "
     "Changing or deleting a record needs its current version number, which the list "
-    "tools return."
+    "tools return. habit_show_dashboard draws today's habits as a card."
 )
 _PNG = (
     "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAMAAAD04JH5AAAAwFBMVEXcgyYbGBWLvk77+PIgHReQxlEnIx"

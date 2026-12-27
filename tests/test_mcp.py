@@ -108,6 +108,7 @@ def test_mcp_tools_never_accept_a_caller_selected_owner() -> None:
         "habit_reminder_update",
         "habit_reminder_delete",
         "reminders_due",
+        "habit_show_dashboard",
     }
     assert all("owner_id" not in tool.input_schema["properties"] for tool in tools)
 

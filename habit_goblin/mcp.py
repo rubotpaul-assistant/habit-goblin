@@ -4,17 +4,34 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import asdict
 from datetime import UTC, date, datetime, time
-from typing import Any, TypeVar
+from typing import Annotated, Any, TypeVar
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp_types import CallToolResult, InputRequiredResult, ToolAnnotations
-from pydantic import AnyHttpUrl, ValidationError
+from mcp_types import (
+    CallToolResult,
+    InputRequiredResult,
+    TextContent,
+    ToolAnnotations,
+)
+from pydantic import AnyHttpUrl, Field, ValidationError
 
 from habit_goblin.auth import InvalidOwnerTokenError, OwnerTokenCodec
+from habit_goblin.dashboard import (
+    DESCRIPTION,
+    PAGE_META,
+    PAGE_TYPE,
+    PAGE_URI,
+    TIMEZONE_DESCRIPTION,
+    TOOL_META,
+    dashboard,
+    default_timezone,
+    page_html,
+    summary,
+)
 from habit_goblin.domain import (
     Cadence,
     EventKind,
@@ -563,4 +580,47 @@ def register_tools(
         owner_id = owner()
         return _as_json(_domain_call(lambda: service.reminders_due(owner_id=owner_id)))
 
+    _register_dashboard(server, service, owner)
     return server
+
+
+def _register_dashboard(
+    server: MCPServer[None],
+    service: HabitService,
+    owner: Callable[[], str],
+) -> None:
+    """Register the dashboard tool and the page a chat draws it with."""
+
+    @server.resource(
+        PAGE_URI,
+        name="habit-dashboard",
+        title="Habit dashboard",
+        description="Draws the card that habit_show_dashboard returns.",
+        mime_type=PAGE_TYPE,
+        meta=PAGE_META,
+    )
+    def dashboard_page() -> str:
+        return page_html()
+
+    @server.tool(
+        name="habit_show_dashboard",
+        title="Show the dashboard",
+        description=DESCRIPTION,
+        annotations=READ,
+        meta=TOOL_META,
+    )
+    def show_dashboard(
+        timezone: Annotated[str | None, Field(description=TIMEZONE_DESCRIPTION)] = None,
+    ) -> CallToolResult:
+        """Return today's habits for the page to draw."""
+        owner_id = owner()
+        evaluation = _domain_call(
+            lambda: service.today(
+                owner_id=owner_id,
+                timezone=timezone or default_timezone(service, owner_id),
+            )
+        )
+        return CallToolResult(
+            content=[TextContent(type="text", text=summary(evaluation))],
+            structured_content=dashboard(evaluation),
+        )

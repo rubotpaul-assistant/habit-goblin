@@ -25,6 +25,7 @@ STATELESS = os.getenv("WORKSHOP_STATELESS") == "1"
 SCOPES = [PRODUCT + ":read"] if STATELESS else [PRODUCT + ":read", PRODUCT + ":write"]
 READ_TOOLS = frozenset(os.environ["WORKSHOP_READ_TOOLS"].split(","))
 COMMAND = shlex.split(os.environ["WORKSHOP_COMMAND"])
+DATA = Path("/data")
 ISSUER = os.environ["CLERK_ISSUER"]
 KEY = os.environ["WORKSHOP_SERVICE_KEY"]
 # The account service that checks every token. The token and the service key
@@ -47,6 +48,12 @@ ACCOUNT = urlsplit(ACCOUNT_SERVICE)
 ACCOUNT_PORT = ACCOUNT.port  # Reading it here refuses a port that cannot exist.
 MAX_INPUT = 256 * 1024
 CAPACITY = threading.BoundedSemaphore(12)
+# The one page this server offers a chat to draw (MCP Apps). It holds no account
+# data, but reading it still takes a grant, like everything else here.
+PAGE = f"ui://{PRODUCT}-goblin/dashboard.html"
+METHODS = frozenset(
+    ("initialize", "tools/list", "tools/call", "resources/list", "resources/read")
+)
 VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
 
 
@@ -152,10 +159,12 @@ async def exchange(directory, message, version):
 
 def invoke(message, subject, version):
     with contextlib.ExitStack() as stack:
-        if STATELESS:
+        # The dashboard page is the same for everyone, so reading it needs no
+        # account folder and never collides with a tool call that is still running.
+        if STATELESS or message["method"].startswith("resources/"):
             directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         else:
-            directory = Path("/data") / subject
+            directory = DATA / subject
             directory.mkdir(mode=0o700, exist_ok=True)
             lock = stack.enter_context((directory / ".request.lock").open("a"))
             try:
@@ -175,6 +184,14 @@ def invoke(message, subject, version):
             EOFError,
         ) as error:
             raise RequestError(503) from error
+
+
+def names_other_page(message):
+    """Say whether a read asks for anything but the dashboard page."""
+    params = message.get("params")
+    return message["method"] == "resources/read" and (
+        not isinstance(params, dict) or params.get("uri") != PAGE
+    )
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -267,7 +284,7 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(400)
         if method == "ping":
             return self.reply(200, {"jsonrpc": "2.0", "id": rid, "result": {}})
-        if method not in ("initialize", "tools/list", "tools/call"):
+        if method not in METHODS:
             return self.reply(
                 200,
                 {
@@ -283,9 +300,20 @@ class Handler(BaseHTTPRequestHandler):
             required = PRODUCT + (":read" if params["name"] in READ_TOOLS else ":write")
             if required not in scopes:
                 raise RequestError(403)
+        if method.startswith("resources/"):
+            if PRODUCT + ":read" not in scopes:
+                raise RequestError(403)
+            if names_other_page(message):
+                error = {"code": -32002, "message": "Resource not found"}
+                return self.reply(
+                    200, {"jsonrpc": "2.0", "id": message["id"], "error": error}
+                )
         result = invoke(message, subject, version)
         if method == "initialize" and "result" in result:
-            result["result"]["capabilities"] = {"tools": {}}
+            result["result"]["capabilities"] = {"tools": {}, "resources": {}}
+        if method == "resources/list" and "result" in result:
+            listed = result["result"]["resources"]
+            result["result"]["resources"] = [r for r in listed if r["uri"] == PAGE]
         if method == "tools/list" and "result" in result:
             listed = result["result"]["tools"]
             result["result"]["tools"] = [

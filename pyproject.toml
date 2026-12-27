@@ -48,6 +48,9 @@ build-backend = "setuptools.build_meta"
 where = ["."]
 include = ["habit_goblin*"]
 
+[tool.setuptools.package-data]
+habit_goblin = ["goblin-dashboard.html"]
+
 [tool.black]
 line-length = 88
 target-version = ["py311", "py312", "py313"]
