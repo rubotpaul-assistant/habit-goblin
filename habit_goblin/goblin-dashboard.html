@@ -19,7 +19,11 @@ body {
   background: transparent;
 }
 body {
-  font: 600 14px/1.25 'Baloo 2', ui-rounded, system-ui, sans-serif;
+  font:
+    600 14px/1.25 'Baloo 2',
+    ui-rounded,
+    system-ui,
+    sans-serif;
   -webkit-text-size-adjust: 100%;
 }
 b,
@@ -117,6 +121,26 @@ button {
   color: var(--pill-text);
   background: var(--low);
 }
+/* What a pressed button came to. Empty until then, and it takes no room. */
+.told {
+  margin: 0;
+  color: var(--low);
+  font-size: 15px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.told:not(:empty) {
+  padding-top: 10px;
+}
+.told q,
+.told b {
+  display: block;
+  -webkit-user-select: all;
+  user-select: all;
+}
+.told q {
+  font-weight: 700;
+}
 .panel {
   margin: 0;
   padding: 6px 16px;
@@ -195,16 +219,6 @@ button {
   border-width: 0 12px 12px;
   border-bottom-color: #fbf8f0;
 }
-.wheel .tap {
-  cursor: pointer;
-}
-/* A box around a round bubble looks broken, so keyboard focus darkens its rim. */
-.wheel .tap:focus {
-  outline: none;
-}
-.wheel .tap:focus-visible .rim {
-  stroke: #1f1c17;
-}
 .note {
   max-width: 300px;
   margin: 0 auto;
@@ -226,10 +240,6 @@ button {
   width: 69%;
   max-width: 300px;
   margin: 0 auto;
-}
-.page .hero.wheel {
-  width: 94%;
-  max-width: 412px;
 }
 .page .hill {
   flex: 1;
@@ -276,6 +286,337 @@ button {
   font-size: 16px;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* ---------- the history under it ---------- */
+.past {
+  margin-top: 26px;
+  padding-top: 4px;
+  border-top: 4px dotted var(--low);
+}
+.past h2 {
+  margin: 22px 0 12px;
+  font-size: 25px;
+  line-height: 1.1;
+}
+.past h3 {
+  margin: 18px 0 8px;
+  font-size: 17px;
+  text-align: left;
+}
+.page .past .minis {
+  margin: 14px 0;
+}
+.page .past .minis.two {
+  grid-template-columns: 1fr 1fr;
+}
+.past .panel svg {
+  max-width: 100%;
+}
+.past .panel :is(.strip, .cal li, .nerves li) > svg {
+  height: auto;
+}
+.page .past .minis li > svg {
+  height: auto;
+}
+.seg {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: #fbf8f0;
+}
+.seg button {
+  flex: 1;
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  color: #1f1c17;
+  background: none;
+  font-size: 16px;
+}
+.seg button[aria-pressed='true'] {
+  color: #fbf8f0;
+  background: #1f1c17;
+}
+.seg :focus-visible,
+.steps :focus-visible {
+  outline-color: #1f1c17;
+  outline-offset: 0;
+  box-shadow: 0 0 0 6px #fbf8f0;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.chip {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  max-width: 100%;
+  min-height: 46px;
+  padding: 2px 12px 2px 5px;
+  border: 3px solid #1f1c17;
+  border-radius: 24px;
+  color: #1f1c17;
+  background: #fbf8f0;
+  font-size: 15px;
+  text-align: left;
+}
+.chip svg {
+  flex: none;
+}
+.chip span {
+  min-width: 0;
+  line-height: 1.05;
+  overflow-wrap: break-word;
+}
+.chip i {
+  display: block;
+  width: 30px;
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 2px;
+}
+.chip[aria-pressed='false'] {
+  border-style: dashed;
+  background: #e6dfcf;
+}
+.chip[aria-pressed='false'] :is(i, svg:first-child) {
+  opacity: 0.4;
+}
+.page .graph {
+  padding: 8px 16px 12px;
+}
+.strip + .strip {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 2px solid #ece5d5;
+}
+.strip > svg {
+  width: 100%;
+}
+[data-lines] {
+  touch-action: pan-y;
+}
+.cap {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 16px;
+}
+.cap svg {
+  flex: none;
+}
+.cap b {
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+.cap strong {
+  margin-left: auto;
+  font-size: 21px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.scrub {
+  display: block;
+  margin: 4px 0 0;
+  text-align: center;
+}
+.scrub span {
+  font-size: 16px;
+  font-weight: 700;
+}
+.scrub input {
+  display: block;
+  width: calc(100% - 22px);
+  height: 44px;
+  margin: 0;
+  accent-color: #1f1c17;
+}
+.fine {
+  margin: 4px 0 6px;
+  color: #5a5448;
+  font-size: 14px;
+}
+.none {
+  margin: 24px 0;
+  font-size: 17px;
+  text-align: center;
+}
+.grow {
+  flex: 1;
+  line-height: 1.15;
+}
+.panel small {
+  display: block;
+  color: #5a5448;
+  font-size: 14px;
+  font-weight: 600;
+}
+.end {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.page .nerves li {
+  gap: 10px;
+}
+.nerves b {
+  width: 66px;
+}
+.nerves li > svg {
+  flex: 1;
+  min-width: 0;
+}
+.nerves li > span:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+.months button {
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+}
+.months button[aria-pressed='true'] b {
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 4px;
+}
+.steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 0 12px;
+}
+.steps p {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.2;
+}
+.steps b {
+  display: block;
+  font-size: 23px;
+}
+.steps span {
+  display: block;
+}
+.steps button {
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 50%;
+  color: #1f1c17;
+  background: #fbf8f0;
+  font-size: 28px;
+  line-height: 1;
+}
+.steps button:disabled {
+  opacity: 0.3;
+}
+.cal ol {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+.panel.cal li {
+  display: block;
+  min-height: 0;
+  border: 0;
+  position: relative;
+}
+.cal li:first-child {
+  grid-column-start: var(--first);
+}
+.cal li > svg {
+  width: 100%;
+}
+.cal small {
+  margin-top: -2px;
+}
+.page .moods {
+  padding-top: calc(76px + env(safe-area-inset-top, 0px) + var(--inset-top, 0px));
+}
+.moods .note {
+  padding: 12px 0;
+}
+.moods .plain {
+  color: var(--top);
+}
+.big {
+  max-width: 440px;
+  margin: 0 auto;
+}
+.big svg {
+  width: 100%;
+  height: auto;
+}
+.ring {
+  margin: 14px 0;
+}
+.ring svg {
+  width: 216px;
+  margin: 0 auto;
+}
+.ring p {
+  margin: 2px 0 0;
+  font-size: 17px;
+}
+.page .pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  text-align: center;
+}
+.pair p {
+  margin: 6px 0;
+  font-size: 21px;
+}
+.page .cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  padding: 12px 16px;
+}
+.cols p {
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+  margin: 6px 0 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.panel.panel .bars li {
+  display: grid;
+  grid-template-columns: 118px 1fr 34px;
+  min-height: 38px;
+  padding: 3px 0;
+  border: 0;
+  font-size: 15px;
+  line-height: 1.1;
+}
+.bars i {
+  display: block;
+  height: 14px;
+}
+.bars u {
+  display: block;
+  height: 100%;
+  border-radius: 0 5px 5px 0;
+  background: #2468a8;
+}
+.bars b {
+  text-align: right;
 }
 
 /* ---------- the card in a chat ---------- */
@@ -592,6 +933,17 @@ Object.assign(GL, {
     `<circle cx="-12" cy="-8" r="4.5" fill="${K}"/><circle cx="12" cy="-8" r="4.500" fill="${K}"/>` +
       ci(0, 13, 7, '#fff', 5),
   ),
+  flame:
+    sh(
+      'M2 -39C8 -22 30 -12 28 12C27 30 14 38 0 38C-16 38 -28 28 -28 12C-28 -2 -18 -6 -16 -20C-8 -16 -6 -10 -5 -4C2 -12 4 -26 2 -39Z',
+      '#ee8a3c',
+    ) + sh('M1 8C7 14 13 18 12 26C11 33 6 36 0 36C-7 36 -12 32 -12 26C-12 18 -4 16 1 8Z', Y, 4),
+  leaf:
+    sh('M-28 30C-40 -8 -8 -36 34 -32C38 6 10 36 -28 30Z', '#8fc56a') + ln('M-34 38C-20 12 -2 -4 16 -14', 5),
+  // One, two or three steps up: an easy, a medium or a hard ask.
+  step1: sh('M-36 28V6H36V28Z', '#bfe0a0'),
+  step2: sh('M-38 30V8H0V-14H38V30Z', '#f7dd8c'),
+  step3: sh('M-40 32V14H-13V-6H13V-26H40V32Z', '#f3b3ab'),
   other: faceDot(
     '#e4dccb',
     `<circle cx="-12" cy="-6" r="4.5" fill="${K}"/><circle cx="12" cy="-6" r="4.5" fill="${K}"/>` +
@@ -710,7 +1062,7 @@ function hero(goblin, colors, main) {
   return `<div class="hero float">${svg('58 8 244 364', label, body)}</div>`;
 }
 
-/* ---------- the mood wheel ---------- */
+/* ---------- feelings ---------- */
 const FACES = {
   happy: 'happy',
   calm: 'calm',
@@ -757,12 +1109,12 @@ const spoken = (item) =>
   `${item.name} ${count(item.count)}: ${list(item.shades)
     .map((s) => `${s.name} ${count(s.count)}`)
     .join(', ')}`;
-/** Cuts a name to what fits across a bubble at the smallest size used, 11. */
-const fit = (name, r) => {
+const cut = (name, most) => {
   const letters = [...String(name)];
-  const most = Math.max(4, Math.floor(r / 2.4));
   return letters.length > most ? `${letters.slice(0, most - 1).join('')}…` : letters.join('');
 };
+/** Cuts a name to what fits across the lower half of a bubble at the smallest size used, 11. */
+const fit = (name, r) => cut(name, Math.max(4, Math.floor(r / 3.4)));
 /** One primary emotion: a bubble holding a smaller bubble for each shade. */
 function primaryBubble(item, x, y, r, { shades = 6 } = {}) {
   const dots = pack(list(item.shades), x, y + r * 0.26, r * 0.6, shades)
@@ -775,54 +1127,6 @@ function primaryBubble(item, x, y, r, { shades = 6 } = {}) {
     .join('');
   return sticker(x, y, r, wheelTint(item.name)) + dots;
 }
-/** The wheel itself, or one primary opened up to its shades. */
-function wheel(data, colors, open, still) {
-  const items = list(data.wheel).slice(0, 8);
-  const r = 160;
-  const [x, y] = [180, 268];
-  const chosen = items.find((item) => item.name === open);
-  let body = face('mood', x, y - r - 2, 1.05) + sticker(x, y, r, colors.bubble, 14);
-  if (chosen) {
-    body +=
-      glyph(wheelFace(chosen.name), x, y - r * 0.76, 0.54) +
-      text(x, y - r * 0.47, 25, `${chosen.name} ${count(chosen.count)}`) +
-      pack(list(chosen.shades), x, y + r * 0.27, r * 0.67)
-        .map(
-          (s) =>
-            sticker(s.x, s.y, s.r, wheelTint(chosen.name)) +
-            text(s.x, s.y + 1, Math.min(s.r * 0.62, 28), count(s.count)) +
-            text(
-              s.x,
-              s.y + s.r * 0.46,
-              Math.max(11, Math.min(17, (s.r * 3) / Math.max(String(s.name).length, 4))),
-              fit(s.name, s.r),
-              600,
-            ),
-        )
-        .join('');
-    body = `<g class="tap" role="button" tabindex="0" data-open="" aria-label="${esc(spoken(chosen))}. Back to all feelings">${body}</g>`;
-  } else {
-    // A lone feeling sits at the top, so the total moves down to make room.
-    const middle = items.length === 1 ? 62 : 6;
-    body += text(x, y + middle, 34, data.main?.value) + text(x, y + middle + 17, 13, data.main?.label, 600);
-    const size = [0, 60, 56, 54, 50, 50, 46, 43, 40][items.length];
-    const top = Math.max(...items.map((item) => count(item.count)), 1);
-    items.forEach((item, i) => {
-      const angle = (i / items.length) * 2 * Math.PI - Math.PI / 2;
-      const orbit = r - 10 - size * 1.1;
-      const [px, py] = [x + orbit * Math.cos(angle), y + orbit * Math.sin(angle)];
-      const pr = size * (0.84 + 0.16 * (count(item.count) / top));
-      const label = `${item.name} ${count(item.count)}`;
-      body +=
-        `<g class="tap" role="button" tabindex="0" data-open="${esc(item.name)}" aria-label="${esc(spoken(item))}. Open">` +
-        primaryBubble(item, px, py, pr) +
-        text(px, py - pr * 0.5, Math.max(10.5, Math.min(pr * 0.34, (pr * 2.7) / label.length)), label) +
-        '</g>';
-    });
-  }
-  return `<div class="hero wheel${still ? '' : ' float'}"><svg viewBox="8 8 344 440" role="group" aria-label="Mood wheel">${body}</svg></div>`;
-}
-
 /* ---------- parts on the hill ---------- */
 function minis(data, colors) {
   const wheelItems = data.goblin === 'mood' ? list(data.wheel) : [];
@@ -852,40 +1156,34 @@ function minis(data, colors) {
 }
 const check = (done) =>
   `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="${done ? '#8cbf4f' : '#fff'}" stroke="${K}" stroke-width="2.5"/>${done ? `<path d="M7 12.500L10.500 16L17 8.500" fill="none" stroke="${K}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>` : ''}</svg>`;
-const mark = (kind) =>
-  ['yes', 'no', 'partly'].includes(kind)
-    ? svg(
-        '-46 -40 92 80',
-        { yes: 'Said yes', no: 'Said no', partly: 'Partly' }[kind],
-        GL[kind],
-        'width="28" height="24"',
-      )
-    : check(true);
-const rows = (items, art) =>
-  items.map((item) => `<li>${art(item)}<span>${esc(item.title)}</span></li>`).join('');
+const rows = (items, open) =>
+  items
+    .map(
+      (item) =>
+        `<li>${check(!open)}<span class="hidden">${open ? 'Open:' : 'Done:'}</span><span>${esc(item.title)}</span></li>`,
+    )
+    .join('');
+const andMore = (n) => (n > 0 ? `<li class="more">and ${n} more</li>` : '');
 /**
- * Open items with an empty circle, then a closed drawer of finished ones.
- * A card leaves out "and 3 more", because its big bubble already says how many.
+ * Open items with an empty circle. A card leaves out "and 3 more", because its
+ * big bubble already says how many.
  */
-function checklist(data, card) {
-  const { list: held } = data;
-  if (!held) return '';
-  const most = card ? 3 : 20;
-  const open = list(held.open).slice(0, most);
-  const done = list(held.done).slice(0, card ? 5 : 20);
-  const hiddenOpen = Math.max(0, count(held.open_total) - open.length);
-  const hiddenDone = Math.max(0, count(held.done_total) - done.length);
-  const word =
-    data.goblin !== 'gumption' ? 'checked off' : count(held.done_total) === 1 ? 'ask done' : 'asks done';
-  const more = (n) => (n ? `<li class="more">and ${n} more</li>` : '');
-  const openRows = open.length
-    ? `<ul>${rows(open, () => `${check(false)}<span class="hidden">Open:</span>`)}${more(card ? 0 : hiddenOpen)}</ul>`
-    : '';
-  const doneRows = done.length
-    ? `<details><summary>${count(held.done_total)} ${word}</summary><ul>${rows(done, (item) => (data.goblin === 'gumption' ? mark(item.mark) : `${check(true)}<span class="hidden">Checked off:</span>`))}${more(hiddenDone)}</ul></details>`
-    : '';
-  return openRows || doneRows ? `<div class="panel">${openRows}${doneRows}</div>` : '';
+function openItems({ list: held }, card) {
+  const open = list(held?.open).slice(0, card ? 3 : 20);
+  const rest = card ? 0 : count(held?.open_total) - open.length;
+  return open.length ? `<ul>${rows(open, true)}${andMore(rest)}</ul>` : '';
 }
+/** A closed drawer of finished items. */
+function doneItems({ goblin, list: held }, card) {
+  const done = list(held?.done).slice(0, card ? 5 : 20);
+  const total = count(held?.done_total);
+  const word = goblin !== 'gumption' ? 'checked off' : total === 1 ? 'ask done' : 'asks done';
+  return done.length
+    ? `<details><summary>${total} ${word}</summary><ul>${rows(done, false)}${andMore(total - done.length)}</ul></details>`
+    : '';
+}
+const panel = (body) => (body ? `<div class="panel">${body}</div>` : '');
+const doneDrawer = (data) => panel(doneItems(data, false));
 const nextAsk = (data) =>
   data.next?.text ? `<p class="panel next"><small>Next ask</small>${esc(data.next.text)}</p>` : '';
 const nameTag = (goblin) => {
@@ -918,51 +1216,61 @@ const drawable = (data) =>
 
 /**
  * Draws a dashboard.
- * options: mode 'page' or 'card'; night; act(say) for the main button;
- * open() for the second one, with openLabel; actLabel to reword the button.
+ * options: mode 'page' or 'card'; night; act(say, tell) for the main button;
+ * open(tell) for the second one, with openLabel; actLabel to reword the button;
+ * tell(words, { say, place }) writes one short line about the button that was pressed;
+ * past, an object with ask(args), to put the goblin's history under a page.
  */
-function draw(root, data, options, openFeeling = null) {
+function draw(root, data, options) {
   const { mode, act, open, openLabel = 'Open', actLabel = (label) => label } = options;
   const card = mode === 'card';
   const { goblin } = data;
   const main = data.empty ? null : data.main;
+  const past = card ? undefined : options.past;
+  const moods = goblin === 'mood' && !card;
   fill(root, goblin, options, (colors) => {
-    const isWheel = goblin === 'mood' && !card && main && list(data.wheel).length > 0;
-    const picture = isWheel
-      ? wheel(data, colors, openFeeling, openFeeling !== null)
-      : hero(goblin, colors, main);
     const ask = card && !data.empty && data.next?.text;
     const line = `<p class="line">${esc(ask ? `Next: ${ask}` : data.line)}</p>`;
     const button =
       act && data.action ? `<button class="pill" data-act>${esc(actLabel(data.action.label))}</button>` : '';
     const second = open ? `<button class="plain" data-more>${esc(openLabel)}</button>` : '';
-    const small = goblin === 'freedom' || isWheel ? '' : minis(data, colors);
+    const both = [button && button + toldLine('act'), second && second + toldLine('more')];
+    const small = goblin === 'freedom' ? '' : minis(data, colors);
     if (card) {
       return (
-        `<div class="sky in">${picture}<div>${nameTag(goblin)}${line}</div></div>` +
-        `<div class="hill"><div class="in">${small}${goblin === 'freedom' ? checklist(data, true) : ''}${button || second ? `<div class="do">${button}${second}</div>` : ''}</div></div>`
+        `<div class="sky in">${hero(goblin, colors, main)}<div>${nameTag(goblin)}${line}</div></div>` +
+        `<div class="hill"><div class="in">${small}${goblin === 'freedom' ? panel(openItems(data, true) + doneItems(data, true)) : ''}${button || second ? `<div class="do">${button}${second}</div>${toldLine('act')}${toldLine('more')}` : ''}</div></div>`
       );
     }
+    // Mood's circles are its history too, so they take the whole sky.
+    if (moods)
+      return `${nameTag(goblin)}<div class="sky moods" data-past></div><div class="hill"><div class="in">${data.empty ? line : ''}${both.join('')}</div></div>`;
     return (
-      `${nameTag(goblin)}<div class="sky">${picture}</div>` +
-      `<div class="hill"><div class="in">${small}${nextAsk(data) || line}${checklist(data, false)}${button}${second}</div></div>`
+      `${nameTag(goblin)}<div class="sky">${hero(goblin, colors, main)}</div>` +
+      `<div class="hill"><div class="in">${small}${nextAsk(data) || line}${panel(openItems(data, false) + (past ? '' : doneItems(data, false)))}${both[0]}` +
+      `${past ? '<section class="past" data-past></section>' : ''}${both[1]}</div></div>`
     );
   });
-  root.querySelector('[data-act]')?.addEventListener('click', () => act(String(data.action.say)));
-  root.querySelector('[data-more]')?.addEventListener('click', () => open());
-  for (const bubble of root.querySelectorAll('[data-open]')) {
-    const show = () => {
-      draw(root, data, options, bubble.dataset.open);
-      root.querySelector('[data-open]')?.focus();
-    };
-    bubble.addEventListener('click', show);
-    bubble.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault();
-      show();
-    });
-  }
+  const [tellAct, tellMore] = [teller(root, 'act'), teller(root, 'more')];
+  root.querySelector('[data-act]')?.addEventListener('click', () => act(String(data.action.say), tellAct));
+  root.querySelector('[data-more]')?.addEventListener('click', () => open(tellMore));
+  const place = root.querySelector('[data-past]');
+  if (place) drawPast(place, past, data, palette(goblin, options.night));
 }
+
+/** Where a button's answer goes. It is there from the start, so screen readers hear it fill. */
+const toldLine = (button) => `<p class="told" role="status" data-told="${button}"></p>`;
+/**
+ * Writes that line: words, then what to say or where to go, easy to select. It
+ * keeps to the line it was pressed beside, so an answer that comes after the
+ * page was drawn again is dropped.
+ */
+const teller = (root, button) => {
+  const line = root.querySelector(`[data-told="${button}"]`);
+  return (words, { say, place } = {}) => {
+    line.innerHTML = esc(words) + (say ? ` <q>${esc(say)}</q>` : '') + (place ? ` <b>${esc(place)}</b>` : '');
+  };
+};
 
 /** A quiet screen with one sentence, such as the sign-in door or an error. */
 function door(root, goblin, options) {
@@ -980,9 +1288,735 @@ function door(root, goblin, options) {
   });
   root.querySelector('[data-act]')?.addEventListener('click', () => press());
 }
+// The history under today's screen. The page asks for it once the dashboard is
+// drawn, so a year of numbers never travels with a card. Nothing here says a day
+// was missed: a gap is only a day with nothing written down.
+
+/** Each goblin's read-only history tool. Wavelength joins when its journal is ready. */
+const HISTORY = {
+  macro: 'macro_show_history',
+  iron: 'iron_goblin_show_history',
+  habit: 'habit_show_history',
+  mood: 'mood_show_history',
+  gumption: 'gumption_show_history',
+  freedom: 'freedom_show_history',
+  shoppin: 'shoppin_show_history',
+};
+const TITLES = {
+  macro: 'Day by day',
+  iron: 'Lift by lift',
+  habit: 'Your days',
+  gumption: 'Asks you’ve made',
+  freedom: 'Completed',
+  shoppin: 'Decided',
+  wavelength: 'Your wavelength',
+};
+
+/* ---------- days, words and small parts ---------- */
+const DAY = 86400000;
+const SPAN = { month: 30, quarter: 91, year: 365 };
+const RANGES = [
+  ['month', 'Month'],
+  ['quarter', '3 months'],
+  ['year', 'Year'],
+];
+const MONTHS = 'January February March April May June July August September October November December'.split(
+  ' ',
+);
+/** The viewer's calendar day for an instant, or the day itself for a plain date, as a UTC midnight. */
+function dayOf(value) {
+  const plain = /^(\d{4})-(\d\d)-(\d\d)$/.exec(value);
+  if (plain) return Date.UTC(plain[1], plain[2] - 1, plain[3]);
+  const at = new Date(value ?? NaN);
+  return Date.UTC(at.getFullYear(), at.getMonth(), at.getDate());
+}
+const today = () => dayOf(new Date());
+const monthKey = (day) => new Date(day).getUTCFullYear() * 12 + new Date(day).getUTCMonth();
+const monthStart = (key) => Date.UTC(Math.floor(key / 12), key % 12, 1);
+/** "December", with the year once it is not this one. */
+const monthName = (key, letters = 9) => {
+  const year = Math.floor(key / 12);
+  const name = MONTHS[key % 12].slice(0, letters);
+  return year === new Date(today()).getUTCFullYear() ? name : `${name} ${year}`;
+};
+/** "Dec 9", or nothing for a date that can't be read. */
+const dayName = (day) =>
+  Number.isFinite(day)
+    ? `${MONTHS[new Date(day).getUTCMonth()].slice(0, 3)} ${new Date(day).getUTCDate()}`
+    : '';
+const amount = (value) => value.toLocaleString('en-US', { maximumFractionDigits: 3 });
+const things = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const known = (kind) => (Object.hasOwn(GL, String(kind)) ? kind : 'spark');
+
+const badge = (kind, size, fill = '#fff') =>
+  svg(
+    '0 0 100 100',
+    '',
+    sticker(50, 48, 42, fill) + glyph(kind, 50, 48, 0.6),
+    `width="${size}" height="${size}"`,
+  );
+const eyeMark = (open) =>
+  `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12C6 5 18 5 22 12C18 19 6 19 2 12Z" fill="${open ? '#fff' : 'none'}" stroke="${K}" stroke-width="2.4"/>${open ? `<circle cx="12" cy="12" r="3.4" fill="${K}"/>` : `<path d="M4 20L20 4" stroke="${K}" stroke-width="2.4" stroke-linecap="round"/>`}</svg>`;
+const rangePicker = (now) =>
+  `<div class="seg" role="group" aria-label="How far back">${RANGES.map(([id, name]) => `<button data-range="${id}" aria-pressed="${id === now}">${name}</button>`).join('')}</div>`;
+/** One show-or-hide button for each thing that is tracked. */
+const chips = (series, hidden, tint) =>
+  `<div class="chips" role="group" aria-label="Show or hide">${series
+    .map((item, i) => {
+      const open = !hidden.includes(item.name);
+      const key = tint ? `<i style="background:${tint(i)}"></i>` : '';
+      return `<button class="chip" data-toggle="${i}" aria-pressed="${open}">${badge(known(item.glyph), 34)}<span>${esc(item.name)}${key}</span>${eyeMark(open)}</button>`;
+    })
+    .join('')}</div>`;
+const stepper = (title, words, back, last) =>
+  `<div class="steps"><button data-step="1" aria-label="Earlier" ${back >= last ? 'disabled' : ''}>‹</button><p role="status"><b>${esc(title)}</b><span>${esc(words)}</span></p><button data-step="-1" aria-label="Later" ${back > 0 ? '' : 'disabled'}>›</button></div>`;
+const fine = (words) => `<p class="fine">${words}</p>`;
+const NOTHING = '<p class="note">Nothing here yet. It fills in as you go.</p>';
+
+/** Groups things by the month they happened. The ones with no date come last. */
+function byMonth(items) {
+  const months = new Map();
+  for (const item of items) {
+    const day = dayOf(item.at);
+    const key = Number.isNaN(day) ? -1 : monthKey(day);
+    months.set(key, [...(months.get(key) ?? []), { ...item, day }]);
+  }
+  return [...months]
+    .sort(([a], [b]) => b - a)
+    .map(([key, kept]) => ({ name: key < 0 ? 'No date kept' : monthName(key), key, items: kept }));
+}
+/** The newest month open, then a closed drawer for each older one. */
+const monthLists = (months, row) =>
+  months
+    .map(({ name, items }, i) => {
+      const rowsOf = `<ul>${items.map(row).join('')}</ul>`;
+      return i
+        ? `<div class="panel"><details><summary>${esc(name)}, ${items.length}</summary>${rowsOf}</details></div>`
+        : `<h3>${esc(name)}</h3><div class="panel">${rowsOf}</div>`;
+    })
+    .join('');
+const row = (art, title, small, end = '') =>
+  `<li>${art}<span class="grow">${esc(title)}<small>${esc(small)}</small></span>${end}</li>`;
+const moreThan = (h, shown) => {
+  const rest = count(h.total) - shown;
+  return rest > 0 ? `<p class="note">${rest} more, older or with no date, aren’t shown.</p>` : '';
+};
+
+/* ---------- line graphs: a strip for each line, one slider for all ---------- */
+/** Checked for contrast on the cream panel. A picture and a name tell lines apart, never the color. */
+const LINES = ['#2468a8', '#c4501e', '#1f7f5a', '#8f3f9f', '#a07408'];
+const lineTint = (i) => LINES[i % LINES.length];
+const PLOT = { width: 326, height: 74, left: 10, right: 280, top: 12, bottom: 62 };
+
+const pointsOf = (series) => list(series.points).filter(Array.isArray);
+/** What one dot stands for: a day, a week or a month. `at` is where it sits. */
+function groupOf(day, by, from, end) {
+  if (by === 'week') {
+    const back = Math.floor((end - day) / DAY / 7);
+    const start = end - (back * 7 + 6) * DAY;
+    return { key: -back, at: start + 3 * DAY, name: `Week of ${dayName(start)}` };
+  }
+  if (by === 'month') {
+    const key = monthKey(day);
+    const middle = (Math.max(from, monthStart(key)) + Math.min(end, monthStart(key + 1) - DAY)) / 2;
+    return { key, at: middle, name: monthName(key) };
+  }
+  return { key: day / DAY, at: day, name: dayName(day) };
+}
+/** Food adds up, so its longer ranges are daily averages. A lift keeps its heaviest set. */
+function dots(series, range, best, end) {
+  const from = end - (SPAN[range] - 1) * DAY;
+  const by = range === 'year' ? 'month' : range === 'quarter' && !best ? 'week' : 'day';
+  const groups = new Map();
+  for (const [date, value] of pointsOf(series)) {
+    const day = dayOf(date);
+    if (!Number.isFinite(value) || !(day >= from && day <= end)) continue;
+    const group = groupOf(day, by, from, end);
+    groups.set(group.key, { ...group, values: [...(groups.get(group.key)?.values ?? []), value] });
+  }
+  return [...groups.values()]
+    .sort((a, b) => a.key - b.key)
+    .map(({ values, ...group }) => ({
+      ...group,
+      value: best ? Math.max(...values) : values.reduce((sum, v) => sum + v, 0) / values.length,
+    }));
+}
+const nearest = (points, at) => points.reduce((a, b) => (Math.abs(b.at - at) < Math.abs(a.at - at) ? b : a));
+const plotWord = (y, words) =>
+  ['stroke="#fbf8f0" stroke-width="4" fill="#fbf8f0"', 'fill="#5a5448"']
+    .map(
+      (paint) =>
+        `<text x="${PLOT.width}" y="${y}" font-size="12" font-weight="600" ${paint} text-anchor="end">${words}</text>`,
+    )
+    .join('');
+
+/** A value in words. A lift with no added weight is the body's own, as on the dashboard. */
+const reading = ({ unit }, value, best) =>
+  best && value === 0 ? 'Body' : `${amount(best ? value : Math.round(value))}${unit ? ` ${esc(unit)}` : ''}`;
+/** One tracked thing on its own scale, so calories never flatten protein. */
+function strip(line, x, picked, best) {
+  const { name, points, tint, glyph: picture } = line;
+  const said = (value) => reading(line, value, best);
+  const cap = (words, value) =>
+    `<div class="cap">${badge(picture, 34)}<b>${esc(name)}${words}</b><strong>${value}</strong></div>`;
+  if (!points.length)
+    return `<div class="strip">${cap('', '')}${fine('Nothing written down in this stretch.')}</div>`;
+  const values = points.map((p) => p.value);
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const y = (value) =>
+    high === low
+      ? (PLOT.top + PLOT.bottom) / 2
+      : PLOT.bottom - ((value - low) / (high - low)) * (PLOT.bottom - PLOT.top);
+  // A stretch with nothing logged leaves a gap in food. Lifts aren't daily, so theirs join up.
+  const joins = (i) => i > 0 && (best || points[i].key - points[i - 1].key === 1);
+  const path = points.map((p, i) => `${joins(i) ? 'L' : 'M'}${n1(x(p.at))} ${n1(y(p.value))}`).join('');
+  const now = nearest(points, picked.at);
+  const [cx, cy] = [n1(x(now.at)), n1(y(now.value))];
+  const small = points.length > 45 ? 1.8 : 2.6;
+  const art =
+    `<path d="M${PLOT.left} ${PLOT.top}H${PLOT.right}M${PLOT.left} ${PLOT.bottom}H${PLOT.right}" stroke="#e3dac7" stroke-width="1.500"/>` +
+    `<path d="M${cx} 0V${PLOT.height}" stroke="${K}" stroke-width="1.500" stroke-dasharray="3 3" opacity=".55"/>` +
+    `<path d="${path}" fill="none" stroke="${tint}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>` +
+    points
+      .map((p) => `<circle cx="${n1(x(p.at))}" cy="${n1(y(p.value))}" r="${small}" fill="${tint}"/>`)
+      .join('') +
+    `<circle cx="${cx}" cy="${cy}" r="6" fill="${tint}" stroke="#fbf8f0" stroke-width="2.500"/>` +
+    (high === low ? '' : plotWord(16, said(high)) + plotWord(66, said(low)));
+  const label = `${name}, ${high === low ? said(high) : `from ${said(low)} to ${said(high)}`}`;
+  // Lifts happen on different days, so a strip read on another day says which.
+  const own = now.key === picked.key ? '' : `<small>${esc(now.name)}</small>`;
+  return `<div class="strip">${cap(own, said(now.value))}${svg(`0 0 ${PLOT.width} ${PLOT.height}`, label, art, 'data-plot')}</div>`;
+}
+
+/** The strips, the slider's stops and the words for the day it is on. */
+function readLines(h, state, goblin) {
+  const best = goblin === 'iron';
+  const series = list(h.series);
+  const every = series.flatMap((s) => pointsOf(s).map(([date]) => dayOf(date))).filter(Number.isFinite);
+  // The goblin's day can be ahead of this device's.
+  const end = Math.max(today(), Math.min(Math.max(...every, 0), today() + DAY));
+  const from = end - (SPAN[state.range] - 1) * DAY;
+  const x = (at) => PLOT.left + ((at - from) / (end - from)) * (PLOT.right - PLOT.left);
+  const lines = series
+    .map((s, i) => ({
+      ...s,
+      i,
+      tint: lineTint(i),
+      glyph: known(s.glyph),
+      points: dots(s, state.range, best, end),
+    }))
+    .filter((s) => !state.hidden.includes(s.name));
+  const stops = [...new Map(lines.flatMap((s) => s.points.map((p) => [p.key, p]))).values()].sort(
+    (a, b) => a.key - b.key,
+  );
+  // Until a day is picked, the slider rests on the newest one.
+  const now = state.at === null || !stops.length ? stops.at(-1) : nearest(stops, state.at);
+  return {
+    stops,
+    from,
+    end,
+    index: stops.indexOf(now),
+    say: now?.name ?? '',
+    aloud: now
+      ? `${now.name}: ${lines
+          .filter((s) => s.points.length)
+          .map((s) => `${s.name} ${reading(s, nearest(s.points, now.at).value, best)}`)
+          .join(', ')}`
+      : '',
+    body: lines.length
+      ? lines.map((s) => strip(s, x, now ?? { at: end }, best)).join('')
+      : '<p class="none">Everything is hidden. Show one to see its line.</p>',
+  };
+}
+const PICK = { month: 'day', quarter: 'week', year: 'month' };
+const EACH = {
+  food: {
+    month: 'Each dot is one day. A gap is a day with nothing logged.',
+    quarter: 'Each dot is a week’s daily average.',
+    year: 'Each dot is a month’s daily average.',
+  },
+  lift: {
+    month: 'Each dot is a workout’s heaviest set.',
+    quarter: 'Each dot is a workout’s heaviest set.',
+    year: 'Each dot is a month’s heaviest set.',
+  },
+};
+function linesPart(h, state, { goblin }) {
+  const series = list(h.series);
+  if (!series.some((s) => pointsOf(s).length)) return NOTHING;
+  const { body, say, aloud, stops, index } = readLines(h, state, goblin);
+  const slider =
+    stops.length > 1
+      ? `<label class="scrub"><span data-when>${esc(say)}</span><input type="range" min="0" max="${stops.length - 1}" step="1" value="${index}" data-scrub aria-label="Pick a ${goblin === 'iron' && state.range !== 'year' ? 'day' : PICK[state.range]}" aria-valuetext="${esc(aloud)}"></label>`
+      : `<p class="scrub"><span>${esc(say)}</span></p>`;
+  const each = EACH[goblin === 'iron' ? 'lift' : 'food'][state.range];
+  return `${rangePicker(state.range)}${chips(series, state.hidden, lineTint)}<div class="panel graph"><div data-lines>${body}</div>${stops.length ? slider + fine(each) : ''}</div>`;
+}
+
+/* ---------- Habit: a month of bubbles ---------- */
+function daysPart(h, state) {
+  const habits = list(h.series).map((s, i) => ({
+    ...s,
+    i,
+    glyph: known(s.glyph),
+    done: new Set((Array.isArray(s.done) ? s.done : []).map(dayOf)),
+  }));
+  if (!habits.length) return NOTHING;
+  const shown = habits.filter((s) => !state.hidden.includes(s.name));
+  const key = monthKey(today()) - state.back;
+  const start = monthStart(key);
+  const length = (monthStart(key + 1) - start) / DAY;
+  const cell = (_, i) => {
+    const day = start + i * DAY;
+    const did = shown.filter((s) => s.done.has(day));
+    const size = did.length ? 8 + 11 * (did.length / shown.length) : 3;
+    const inside =
+      did.length === 1
+        ? `<g transform="translate(22 22) scale(.26)">${GL[did[0].glyph]}</g>`
+        : did.length
+          ? text(22, 27, 15, did.length)
+          : '';
+    const ring =
+      day === today()
+        ? `<circle cx="22" cy="22" r="20.500" fill="none" stroke="${K}" stroke-width="2.500"/>`
+        : '';
+    const fill = did.length ? '#8cbf4f' : day > today() ? '#efe8d8' : '#d8cdb6';
+    const names = `${day === today() ? ', today' : ''}${did.length ? `: ${did.map((s) => s.name).join(', ')}` : ''}`;
+    return `<li>${svg('0 0 44 44', '', `${ring}<circle cx="22" cy="22" r="${n1(size)}" fill="${fill}" ${did.length ? `stroke="${K}" stroke-width="2.500"` : ''}/>${inside}`)}<small aria-hidden="true">${i + 1}</small><span class="hidden">${esc(dayName(day) + names)}</span></li>`;
+  };
+  if (!shown.length)
+    return `${chips(habits, state.hidden)}<p class="note">Everything is hidden. Show one to see its days.</p>`;
+  const inMonth = (s) => [...s.done].filter((day) => monthKey(day) === key).length;
+  const active = Array.from({ length }, (_, i) => start + i * DAY).filter((day) =>
+    shown.some((s) => s.done.has(day)),
+  );
+  return (
+    chips(habits, state.hidden) +
+    stepper(monthName(key), `${things(active.length, 'day')} with something done`, state.back, 11) +
+    `<div class="panel cal"><ol style="--first:${new Date(start).getUTCDay() + 1}">${Array.from({ length }, cell).join('')}</ol>${fine('A bigger bubble means more got done. A small dot is only a day with nothing written down.')}</div>` +
+    `<ul class="minis">${shown.map((s) => `<li>${badge(s.glyph, 88)}<div><b>${things(inMonth(s), 'day')}</b><span>${esc(s.name)}</span></div></li>`).join('')}</ul>`
+  );
+}
+
+/* ---------- Gumption: nerves before and after, then every ask ---------- */
+const HARD = { easy: 'step1', medium: 'step2', hard: 'step3' };
+const hardness = (level) => (level < 3 ? 'easy' : level < 4 ? 'medium' : 'hard');
+const rated = (item) => Number.isFinite(item.before) && Number.isFinite(item.after);
+function nerves(level) {
+  const name = `${String(level.name).charAt(0).toUpperCase()}${String(level.name).slice(1)}`;
+  if (!rated(level)) return `<li><b>${esc(name)}</b><span class="grow">Not rated yet</span></li>`;
+  const x = (value) => n1(24 + (Math.min(4, Math.max(0, value)) / 4) * 212);
+  const [before, after] = [x(level.before), x(level.after)];
+  const art =
+    '<path d="M24 22H236" stroke="#ded4bf" stroke-width="6" stroke-linecap="round"/>' +
+    `<path d="M${before} 22H${after}" stroke="${K}" stroke-width="6" stroke-linecap="round" stroke-dasharray="1 10"/>` +
+    `<g transform="translate(${before} 22) scale(.5)">${GL.afraid}</g><g transform="translate(${after} 22) scale(.5)">${GL.calm}</g>`;
+  return `<li><b>${esc(name)}</b>${svg('0 0 260 44', `Nerves ${level.before} before and ${level.after} after, out of 4`, art)}<span aria-hidden="true">${level.before} → ${level.after}</span></li>`;
+}
+function asksPart(h) {
+  const asks = list(h.asks);
+  if (!asks.length) return NOTHING;
+  const levels = list(h.levels);
+  const one = (ask) => {
+    const hard = hardness(count(ask.level));
+    const end = rated(ask)
+      ? `<span class="end"><span class="hidden">Nerves before and after:</span>${ask.before} → ${ask.after}</span>`
+      : '<span class="end">not rated</span>';
+    return row(badge(HARD[hard], 38), ask.title, [dayName(ask.day), hard].filter(Boolean).join(', '), end);
+  };
+  return (
+    `<h3>Nerves, before and after</h3><div class="panel nerves"><ul>${levels.map(nerves).join('')}</ul>${fine('Your own ratings, 0 to 4, averaged. Asks you didn’t rate are left out.')}</div>` +
+    monthLists(byMonth(asks), one) +
+    moreThan(h, asks.length)
+  );
+}
+
+/* ---------- Freedom and Shoppin': what is behind them ---------- */
+function momentsPart(h, state, { colors }) {
+  const months = byMonth(list(h.moments));
+  if (!months.length) return NOTHING;
+  const open = Math.min(state.month, months.length - 1);
+  const pick = ({ name, key, items }, i) => {
+    const art =
+      sticker(50, 48, 42, i === open ? '#fff' : colors.bubble) +
+      glyph('bird', 50, 40, 0.42) +
+      text(50, 76, 24, items.length);
+    const short = key < 0 ? 'No date' : monthName(key, 3);
+    return `<li><button data-month="${i}" aria-pressed="${i === open}" aria-label="${esc(name)}, ${items.length} completed">${svg('0 0 100 100', '', art)}<b>${esc(short)}</b></button></li>`;
+  };
+  const one = (moment) =>
+    row(
+      check(true),
+      moment.title,
+      Number.isNaN(moment.day) ? 'Completed' : `Completed ${dayName(moment.day)}`,
+    );
+  return `<ul class="minis months">${months.map(pick).join('')}</ul>${monthLists([months[open]], one)}${moreThan(h, list(h.moments).length)}`;
+}
+function decidedPart(h, state, { colors }) {
+  const items = list(h.items);
+  if (!items.length) return NOTHING;
+  const sums = [
+    ['leaf', count(h.sums?.let_go), 'let go'],
+    ['bag', count(h.sums?.put_away), 'put away'],
+  ];
+  const one = (item) => {
+    const gone = item.how === 'let go';
+    return row(badge(gone ? 'leaf' : 'bag', 38), item.title, gone ? 'Let go' : 'Put away');
+  };
+  return (
+    `<ul class="minis two">${sums.map(([art, n, name]) => `<li>${badge(art, 88, colors.bubble)}<div><b>${n}</b><span>${name}</span></div></li>`).join('')}</ul>` +
+    monthLists(byMonth(items), one) +
+    moreThan(h, items.length) +
+    '<p class="note">Grouped by the month each one last changed.</p>'
+  );
+}
+
+/* ---------- Mood: big circles that drift ---------- */
+/** One feeling, big enough to read every shade inside it. */
+function bigFeeling(item, x, y, r) {
+  const name = cut(item.name, 14);
+  const words = `${name} ${count(item.count)}`;
+  const shades = pack(list(item.shades), x, y + r * 0.3, r * 0.66)
+    .map(
+      (s) =>
+        `<circle cx="${n1(s.x)}" cy="${n1(s.y)}" r="${n1(s.r)}" fill="#fff" stroke="${K}" stroke-width="2.500"/>` +
+        text(s.x, s.y + 2, Math.min(26, s.r * 0.72), count(s.count)) +
+        text(
+          s.x,
+          s.y + s.r * 0.46,
+          Math.max(11, Math.min(17, (s.r * 3.1) / Math.max(String(s.name).length, 4))),
+          fit(s.name, s.r),
+          600,
+        ),
+    )
+    .join('');
+  return `<g role="img" aria-label="${esc(spoken(item))}">${sticker(x, y, r, wheelTint(item.name), r * 0.1)}${glyph(wheelFace(item.name), x - r * 0.42, y - r * 0.56, r / 210)}<text x="${n1(x - r * 0.18)}" y="${n1(y - r * 0.5)}" font-size="${n1(Math.min(r * 0.21, (r * 1.8) / words.length))}" font-weight="700" fill="${K}">${esc(words)}</text>${shades}</g>`;
+}
+/** The circles in a column that sways left and right, about two to a phone's screen. */
+function drift(feelings) {
+  const top = Math.max(...feelings.map((item) => count(item.count)), 1);
+  let y = 66;
+  const placed = feelings.map((item, i) => {
+    const r = 104 + 54 * (count(item.count) / top);
+    y += r - (i ? 34 : 0);
+    const spot = { item, x: i % 2 ? 354 - r : r + 6, y, r };
+    y += r;
+    return spot;
+  });
+  const [first] = placed;
+  const body =
+    face('mood', first.x, first.y - first.r * 0.98, 1.3) +
+    placed.map((spot) => bigFeeling(spot.item, spot.x, spot.y, spot.r)).join('');
+  return `<div class="big"><svg viewBox="0 -44 360 ${n1(y + 74)}" role="group" aria-label="Feelings">${body}</svg></div>`;
+}
+/** This week comes from the dashboard itself; earlier ones arrive with the history. */
+function weeksPart(data, h, state, { colors }) {
+  const first = { wheel: data.empty ? [] : data.wheel, name: 'This week' };
+  const earlier = list(h?.weeks)
+    .slice(1)
+    .map((week) => ({
+      ...week,
+      name:
+        [week.start, week.end]
+          .map((at) => dayName(dayOf(at)))
+          .filter(Boolean)
+          .join(' to ') || 'An earlier week',
+    }));
+  const weeks = [first, ...earlier];
+  const back = Math.min(state.back, weeks.length - 1);
+  const feelings = list(weeks[back].wheel)
+    .sort((a, b) => count(b.count) - count(a.count))
+    .slice(0, 12);
+  const words =
+    back === 0 && data.main && !data.empty
+      ? `${data.main.value} ${data.main.label}`
+      : things(count(weeks[back].checkins), 'check-in');
+  const head = earlier.length
+    ? stepper(weeks[back].name, words, back, weeks.length - 1)
+    : `<div class="steps"><p><b>${weeks[back].name}</b><span>${esc(words)}</span></p></div>`;
+  return head + (feelings.length ? drift(feelings) : hero('mood', colors, null));
+}
+
+/* ---------- Wavelength: the watch app's numbers ---------- */
+const bars = (items) => {
+  const top = Math.max(...items.map((item) => count(item.count)), 1);
+  return `<ul class="bars">${items.map((item) => `<li><span>${esc(item.name)}</span><i><u style="width:${n1((count(item.count) / top) * 100)}%"></u></i><b>${count(item.count)}</b></li>`).join('')}</ul>`;
+};
+const percent = (ratio) => Math.round(Math.min(1, Math.max(0, ratio)) * 100);
+function medicinalRing({ medicinal_ratio: now, medicinal_ratio_before: before }) {
+  if (!Number.isFinite(now)) return '';
+  const around = 2 * Math.PI * 78;
+  const change = Number.isFinite(before) ? percent(now) - percent(before) : null;
+  const words =
+    change === null
+      ? ''
+      : change
+        ? `<p><b>${change > 0 ? 'Up' : 'Down'} ${things(Math.abs(change), 'point')}</b> on the stretch before</p>`
+        : '<p>The same as the stretch before</p>';
+  const art =
+    `<circle cx="110" cy="116" r="100" fill="${K}" opacity=".18"/><circle cx="110" cy="108" r="100" fill="#fff"/>` +
+    '<circle cx="110" cy="108" r="78" fill="none" stroke="#eadfc4" stroke-width="20"/>' +
+    `<circle cx="110" cy="108" r="78" fill="none" stroke="#1f7f5a" stroke-width="20" stroke-dasharray="${n1((percent(now) / 100) * around)} ${n1(around)}" transform="rotate(-90 110 108)"/>` +
+    text(110, 116, 46, `${percent(now)}%`) +
+    text(110, 140, 17, 'medicinal', 600);
+  return `<div class="ring">${svg('0 0 220 220', `${percent(now)} percent medicinal`, art)}${words}</div>`;
+}
+function phaseRing(phases) {
+  const top = Math.max(...phases.map((p) => count(p.count)), 1);
+  const art = phases
+    .map((phase, i) => {
+      const angle = (i / phases.length) * 2 * Math.PI - Math.PI / 2;
+      const [x, y] = [170 + 108 * Math.cos(angle), 146 + 104 * Math.sin(angle)];
+      const n = count(phase.count);
+      const r = 25 + 17 * (n / top);
+      return (
+        sticker(x, y, r, n === top ? Y : '#fbeec2') +
+        text(x, y + 7, r * 0.7, n) +
+        text(x, y + r + 17, 14, phase.name, 600)
+      );
+    })
+    .join('');
+  return svg('0 0 340 312', phases.map((p) => `${p.name} ${count(p.count)}`).join(', '), art);
+}
+function hourBars(hours) {
+  const top = Math.max(...hours.map(count), 1);
+  const x = (i) => n1(5 + i * 13.2);
+  const clock = (i) => `${i % 12 || 12} ${i < 12 ? 'AM' : 'PM'}`;
+  const art =
+    hours
+      .map((n, i) => {
+        const tall = Math.max(2, (count(n) / top) * 76);
+        return `<rect x="${x(i)}" y="${n1(84 - tall)}" width="10" height="${n1(tall)}" rx="3" fill="${count(n) ? LINES[0] : '#ded4bf'}"/>`;
+      })
+      .join('') +
+    [0, 6, 12, 18]
+      .map(
+        (i) =>
+          `<text x="${x(i)}" y="104" font-size="12.500" font-weight="600" fill="#5a5448">${clock(i)}</text>`,
+      )
+      .join('');
+  return svg('0 0 326 110', `Most check-ins are around ${clock(hours.map(count).indexOf(top))}`, art);
+}
+function wavePart(h, state, { colors }) {
+  const picker = rangePicker(state.range);
+  if (h.empty) return picker + NOTHING;
+  const o = h.overview ?? {};
+  const modes = list(h.modes).filter((m) => count(m.count));
+  const phases = list(h.phases);
+  const seen = phases.filter((p) => count(p.count));
+  const feelings = (dosage) =>
+    list(h.feelings)
+      .filter((f) => String(f.dosage).toLowerCase() === dosage)
+      .slice(0, 3);
+  const care = list(h.self_care?.top);
+  const own = count(h.self_care?.own);
+  const most = (items) => [...items].sort((a, b) => count(b.count) - count(a.count))[0]?.name ?? '–';
+  const pair = (rows) =>
+    `<div class="panel pair">${rows.map(([name, value]) => `<p><small>${name}</small><b>${esc(value)}</b></p>`).join('')}</div>`;
+  const named = (title, items) =>
+    `<div><small>${title}</small>${items.map((f) => `<p>${esc(f.name)}<b>${count(f.count)}</b></p>`).join('') || '<p>None</p>'}</div>`;
+  const facts = [
+    [
+      'spark',
+      count(o.check_ins),
+      `${count(o.check_ins) === 1 ? 'check-in' : 'check-ins'}, ${amount(count(o.all_time))} in all`,
+    ],
+    ['flame', things(count(o.current_streak), 'day'), `in a row, longest ${count(o.longest_streak)}`],
+    ['hopeful', count(o.different_feelings), 'different feelings'],
+  ];
+  return (
+    picker +
+    medicinalRing(o) +
+    `<ul class="minis">${facts.map(([art, value, label]) => `<li>${badge(art, 88, colors.bubble)}<div><b>${value}</b><span>${label}</span></div></li>`).join('')}</ul>` +
+    (modes.length
+      ? `<h3>Mostly</h3>${pair([
+          ['Mode', most(modes)],
+          ['Phase', most(seen)],
+        ])}`
+      : '') +
+    (phases.length ? `<h3>Phases</h3><div class="panel">${phaseRing(phases)}</div>` : '') +
+    (modes.length ? `<h3>Modes</h3><div class="panel">${bars(modes)}</div>` : '') +
+    (list(h.feelings).length
+      ? `<h3>Named most</h3><div class="panel cols">${named('Medicinal', feelings('medicinal'))}${named('Toxic', feelings('toxic'))}</div>`
+      : '') +
+    (care.length || own
+      ? `<h3>Self-care</h3><div class="panel">${bars(care)}${own ? fine(`And ${own} of your own.`) : ''}</div>`
+      : '') +
+    (Array.isArray(h.hours) && h.hours.some(count)
+      ? `<h3>Time of day</h3><div class="panel">${hourBars(h.hours)}</div>`
+      : '') +
+    `<h3>Explored</h3>${pair([
+      ['Modes', `${modes.length} of ${list(h.modes).length}`],
+      ['Phases', `${seen.length} of ${phases.length}`],
+    ])}`
+  );
+}
+
+/* ---------- putting it on the page ---------- */
+const PARTS = {
+  macro: ['lines', linesPart],
+  iron: ['lines', linesPart],
+  habit: ['days', daysPart],
+  gumption: ['asks', asksPart],
+  freedom: ['moments', momentsPart],
+  shoppin: ['decided', decidedPart],
+  mood: ['weeks', null],
+  wavelength: [undefined, wavePart],
+};
+const readable = (goblin, h) => drawable(h) && h.goblin === goblin && h.kind === PARTS[goblin][0];
+const startState = (goblin, h) => ({
+  range: goblin === 'iron' ? 'quarter' : goblin === 'wavelength' ? 'year' : 'month',
+  at: null,
+  // By name, because the newest lift comes first and the order changes with it.
+  hidden:
+    goblin === 'habit'
+      ? []
+      : list(h?.series)
+          .slice(2)
+          .map((item) => item.name),
+  back: 0,
+  month: 0,
+});
+/**
+ * Asks for the history and draws it. `past` belongs to whoever opened the page and
+ * outlives a redraw: ask(args) fetches, and the rest is kept here.
+ */
+function askPast(past, args = past.args ?? {}) {
+  past.pending = true;
+  past.failed = false;
+  past
+    .ask(args)
+    .catch(() => null)
+    .then((h) => {
+      past.pending = false;
+      past.failed = !readable(past.goblin, h);
+      const same = !past.failed && JSON.stringify(h) === JSON.stringify(past.data);
+      if (!past.failed) Object.assign(past, { data: h, args, range: past.state?.range });
+      // The watch counts one stretch at a time, so the picker goes back to the one on screen.
+      else if (past.goblin === 'wavelength' && past.data) past.state.range = past.range ?? 'year';
+      // Drawing the same history again would close an open drawer.
+      if (!same) past.show();
+      const { queued } = past;
+      past.queued = null;
+      if (queued) askPast(past, queued);
+    });
+}
+/** Asks again, after the answer that is already on its way. */
+function askAgain(past, args = past.args ?? {}) {
+  if (past.pending) past.queued = args;
+  else askPast(past, args);
+}
+function pastHtml(past, data, colors) {
+  const { goblin } = data;
+  const h = past?.data;
+  if (h && !past.state) past.state = startState(goblin, h);
+  const state = past?.state ?? startState(goblin);
+  const trouble = past?.failed && !h;
+  const wait = trouble
+    ? `<p class="note" role="status">Your history didn’t load.</p><button class="plain" data-retry>Try again</button>`
+    : h || !past
+      ? ''
+      : '<p class="note" role="status">Getting your history…</p>';
+  if (goblin === 'mood') return weeksPart(data, h, state, { colors }) + wait;
+  return `<h2>${TITLES[goblin]}</h2>${h ? PARTS[goblin][1](h, state, { goblin, colors }) : wait + (trouble ? doneDrawer(data) : '')}`;
+}
+
+/** Fills the history's place on the page and answers its buttons. */
+function drawPast(place, past, data, colors) {
+  const html = () => {
+    try {
+      return pastHtml(past, data, colors);
+    } catch {
+      // A history it can't draw is treated like one that never came.
+      Object.assign(past, { data: null, failed: true });
+      return pastHtml(past, data, colors);
+    }
+  };
+  const show = (focus) => {
+    place.innerHTML = html();
+    if (!focus) return;
+    // An arrow at its end hands the focus to the other one, and a button that is gone to the history itself.
+    const next =
+      place.querySelector(`${focus}:not(:disabled)`) ??
+      (focus.includes('step') ? place.querySelector('[data-step]:not(:disabled)') : null) ??
+      place;
+    next.focus({ preventScroll: true });
+  };
+  /** The control in use, so an answer that lands later doesn't take the focus away. */
+  const inUse = () => {
+    const held = place.contains(document.activeElement) ? document.activeElement : null;
+    if (!held) return undefined;
+    const [name, value] = Object.entries(held.dataset)[0] ?? [];
+    return name && held !== place ? `[data-${name}="${value}"]` : '[data-none]';
+  };
+  show();
+  if (!past) return;
+  place.tabIndex = -1;
+  past.goblin = data.goblin;
+  past.show = () => show(inUse());
+  past.again = () => askAgain(past);
+  if (!past.pending && !past.data && !past.failed) askPast(past);
+  place.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const { state } = past;
+    const { range, toggle, step, month } = button.dataset;
+    if ('retry' in button.dataset) {
+      askPast(past);
+      show('[data-none]');
+    } else if (range) {
+      Object.assign(state, { range, at: null });
+      // The watch's numbers are counted for one stretch at a time.
+      if (data.goblin === 'wavelength') askAgain(past, { days: SPAN[range] });
+      show(`[data-range="${range}"]`);
+    } else if (toggle) {
+      const { name } = list(past.data.series)[Number(toggle)];
+      state.hidden = state.hidden.includes(name)
+        ? state.hidden.filter((other) => other !== name)
+        : [...state.hidden, name];
+      show(`[data-toggle="${toggle}"]`);
+    } else if (step) {
+      state.back = Math.max(0, state.back + Number(step));
+      show(`[data-step="${step}"]`);
+    } else if (month) {
+      state.month = Number(month);
+      show(`[data-month="${month}"]`);
+    }
+  });
+  // Only the lines are redrawn while a finger moves, so the slider is never taken away from it.
+  const read = (at) => {
+    past.state.at = at;
+    const { body, say, aloud, index } = readLines(past.data, past.state, data.goblin);
+    const slider = place.querySelector('[data-scrub]');
+    place.querySelector('[data-lines]').innerHTML = body;
+    place.querySelector('[data-when]').textContent = say;
+    slider.value = index;
+    slider.setAttribute('aria-valuetext', aloud);
+  };
+  place.addEventListener('input', (event) => {
+    if (!event.target.matches('[data-scrub]')) return;
+    read(readLines(past.data, past.state, data.goblin).stops[Number(event.target.value)].at);
+  });
+  // The lines' own box holds on to the finger, because each strip is redrawn under it.
+  place.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('[data-plot]'))
+      place.querySelector('[data-lines]').setPointerCapture?.(event.pointerId);
+  });
+  place.addEventListener('pointermove', (event) => {
+    const plot = event.target.closest('[data-lines]')?.querySelector('[data-plot]');
+    if (!plot || !place.querySelector('[data-scrub]')) return;
+    const box = plot.getBoundingClientRect();
+    const { from, end } = readLines(past.data, past.state, data.goblin);
+    const along =
+      (((event.clientX - box.left) / box.width) * PLOT.width - PLOT.left) / (PLOT.right - PLOT.left);
+    read(from + Math.min(1, Math.max(0, along)) * (end - from));
+  });
+}
 // The page's side of MCP Apps (spec 2026-01-26): plain JSON-RPC over
 // postMessage with the chat that embeds it. It asks for nothing it doesn't use.
 const SITE = 'https://geoffe-gallinger.com/workshop/';
+/** How long a pressed button waits before it says that no answer came. */
+const PATIENCE = 6000;
 const prefersNight = () => matchMedia('(prefers-color-scheme: dark)').matches;
 
 function connectToChat(root) {
@@ -993,6 +2027,7 @@ function connectToChat(root) {
   let can = {};
   let data = null;
   let drawn = '';
+  let past = null;
 
   const post = (message) => host.postMessage({ jsonrpc: '2.0', ...message }, '*');
   const notify = (method, params = {}) => post({ method, params });
@@ -1002,20 +2037,73 @@ function connectToChat(root) {
       waiting.set(nextId, { resolve, reject });
       post({ id: nextId, method, params });
     });
-  // A chat may refuse any request; the card just stays as it is.
+  // The person never asked for the greeting, so nobody needs to hear it was refused.
   const tryTo = (method, params) => ask(method, params).catch(() => undefined);
+  /** Asks because the person pressed a button. A chat refuses with an error or with isError. */
+  const press = (method, params) =>
+    ask(method, params).then(
+      (answer) => (answer?.isError ? 'refused' : (answer ?? {})),
+      () => 'refused',
+    );
+  /** The same, or 'silent' once we've waited long enough: some chats never answer. */
+  const soon = (answer) =>
+    Promise.race([
+      answer,
+      new Promise((resolve) => {
+        setTimeout(() => resolve('silent'), PATIENCE);
+      }),
+    ]);
 
   const full = () => context.displayMode === 'fullscreen';
   const link = () => (String(data?.link).startsWith(SITE) ? data.link : null);
+  const giveAddress = (tell) => tell('Your dashboard is at', { place: link().replace('https://', '') });
+  /** Opens the dashboard on the site, or says where it is. */
+  async function openLink(tell) {
+    tell('');
+    const answer = can.openLinks ? await soon(press('ui/open-link', { url: link() })) : 'refused';
+    if (answer === 'refused' || answer === 'silent') giveAddress(tell);
+  }
+  /** A chat that lists full screen may still turn it down: it answers with the mode it kept. */
+  async function openFull(tell) {
+    tell('');
+    const answer = await soon(press('ui/request-display-mode', { mode: 'fullscreen' }));
+    if (answer.mode === 'fullscreen' || full()) return;
+    if (!link()) tell('This chat can’t open it here.');
+    // A slow chat may still open it, so don't open the site as well.
+    else if (answer === 'silent') giveAddress(tell);
+    else await openLink(tell);
+  }
+  let taps = 0;
+  async function send(say, tell) {
+    taps += 1;
+    const tap = taps;
+    // After a second tap, only that one's answer matters.
+    const tellLatest = (...line) => tap === taps && tell(...line);
+    tell('');
+    const answer = press('ui/message', { role: 'user', content: [{ type: 'text', text: say }] });
+    if ((await soon(answer)) === 'silent') tellLatest('No answer from the chat. You can say:', { say });
+    // It may still come, once the person has allowed it.
+    if ((await answer) === 'refused') tellLatest('That didn’t go through. You can say:', { say });
+    else tellLatest('Carry on in the chat.');
+  }
   function second() {
     if (!full() && context.availableDisplayModes?.includes('fullscreen'))
-      return { openLabel: 'Open', open: () => tryTo('ui/request-display-mode', { mode: 'fullscreen' }) };
+      return { openLabel: 'Open', open: openFull };
     if (can.openLinks && link())
-      return {
-        openLabel: full() ? 'Open on the web' : 'Open',
-        open: () => tryTo('ui/open-link', { url: link() }),
-      };
+      return { openLabel: full() ? 'Open on the web' : 'Open', open: openLink };
     return {};
+  }
+  /** The history comes through the chat, and only once the page is opened. */
+  function history() {
+    const name = HISTORY[data.goblin];
+    if (!can.serverTools || !name) return undefined;
+    past ??= {
+      ask: async (args) => {
+        const answer = await ask('tools/call', { name, arguments: args });
+        return answer?.isError ? null : answer?.structuredContent;
+      },
+    };
+    return past;
   }
   function show() {
     const inset = context.safeAreaInsets ?? {};
@@ -1029,10 +2117,8 @@ function connectToChat(root) {
     const next = JSON.stringify([night, full(), context.availableDisplayModes, can, data]);
     if (next === drawn) return;
     drawn = next;
-    const act = can.message
-      ? (say) => tryTo('ui/message', { role: 'user', content: [{ type: 'text', text: say }] })
-      : undefined;
-    draw(root, data, { mode: full() ? 'page' : 'card', night, act, ...second() });
+    const act = can.message ? send : undefined;
+    draw(root, data, { mode: full() ? 'page' : 'card', night, act, past: history(), ...second() });
   }
   function result(value) {
     if (value?.isError || !drawable(value?.structuredContent)) {
@@ -1044,8 +2130,11 @@ function connectToChat(root) {
       root.append(sorry);
       return;
     }
+    if (past && data?.goblin !== value.structuredContent.goblin) past = null;
     data = value.structuredContent;
     show();
+    // The history may have changed even when today's numbers haven't.
+    if (full()) past?.again?.();
   }
 
   const heard = {
@@ -1103,7 +2192,7 @@ for (const [weight, letters] of Object.entries(FONTS)) {
 
 // Inside a chat the parent window is the chat. On the site the page that
 // carries this script calls GoblinDashboard itself.
-window.GoblinDashboard = { draw, door, drawable, palette, goblins: GOBLINS };
+window.GoblinDashboard = { draw, door, drawable, palette, goblins: GOBLINS, history: HISTORY };
 if (window.parent !== window) connectToChat(document.getElementById('app'));
 })();
 </script>

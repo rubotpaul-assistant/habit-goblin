@@ -42,6 +42,12 @@ from habit_goblin.domain import (
     Transition,
 )
 from habit_goblin.errors import HabitGoblinError
+from habit_goblin.history import (
+    HISTORY_DESCRIPTION,
+    HISTORY_META,
+    LINE,
+    history,
+)
 from habit_goblin.inputs import HabitPatchInput
 from habit_goblin.service import HabitService
 
@@ -581,6 +587,7 @@ def register_tools(
         return _as_json(_domain_call(lambda: service.reminders_due(owner_id=owner_id)))
 
     _register_dashboard(server, service, owner)
+    _register_history(server, service, owner, clock)
     return server
 
 
@@ -623,4 +630,30 @@ def _register_dashboard(
         return CallToolResult(
             content=[TextContent(type="text", text=summary(evaluation))],
             structured_content=dashboard(evaluation),
+        )
+
+
+def _register_history(
+    server: MCPServer[None],
+    service: HabitService,
+    owner: Callable[[], str],
+    clock: Callable[[], datetime],
+) -> None:
+    """Register the tool that the dashboard page opens its history with."""
+
+    @server.tool(
+        name="habit_show_history",
+        title="Show the history",
+        description=HISTORY_DESCRIPTION,
+        annotations=READ,
+        meta=HISTORY_META,
+    )
+    def show_history() -> CallToolResult:
+        """Return a year of completions for the page to draw."""
+        owner_id = owner()
+        return CallToolResult(
+            content=[TextContent(type="text", text=LINE)],
+            structured_content=_domain_call(
+                lambda: history(service, owner_id, clock())
+            ),
         )
