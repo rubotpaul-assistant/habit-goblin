@@ -111,6 +111,12 @@ class DueRule(StrEnum):
     AFTER_END = "after_end_date"
     PAUSED = "paused"
     ARCHIVED = "archived"
+    # For a linked person Adepthood decides, and these say what it decided.
+    ADEPTHOOD_DONE = "adepthood_done"
+    ADEPTHOOD_PARTLY = "adepthood_partly"
+    ADEPTHOOD_OPEN = "adepthood_open"
+    ADEPTHOOD_NOT_DUE = "adepthood_not_due"
+    ADEPTHOOD_LIMIT = "adepthood_limit"
 
 
 class UnsetType:
