@@ -1234,6 +1234,191 @@ button {
 [data-goblin='wavelength'] .past .bars b {
   text-align: right;
 }
+/* The form a main button opens, on a cream sheet in the card. */
+#app[data-busy] [data-act],
+.card[data-busy] .do {
+  display: none;
+}
+.sheet {
+  margin-top: 14px;
+  padding: 14px 16px 10px;
+}
+.card .sheet {
+  padding: 12px 14px 8px;
+}
+.sheet h2 {
+  margin: 0 0 2px;
+  font-size: 21px;
+  line-height: 1.15;
+}
+.sheet h2:focus,
+.saved:focus {
+  outline: none;
+}
+.sheet h3,
+.over-in {
+  display: block;
+  margin: 12px 0 6px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 330px;
+  padding: 3px;
+  margin: -3px;
+  overflow: hidden auto;
+}
+.picks button {
+  max-width: 100%;
+  min-width: 46px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 2px solid #1f1c17;
+  border-radius: 22px;
+  color: #1f1c17;
+  background: #fff;
+  font-size: 16px;
+  line-height: 1.1;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.picks button[aria-pressed='true'] {
+  color: #fbf8f0;
+  background: #1f1c17;
+}
+.picks button[aria-pressed='true'] small {
+  color: #fbf8f0;
+}
+.sheet input,
+.sheet textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 2px solid #857a63;
+  border-radius: 14px;
+  color: #1f1c17;
+  background: #fff;
+  /* A phone zooms in on anything smaller. */
+  font: inherit;
+  font-size: 16px;
+}
+.sheet textarea {
+  display: block;
+  resize: vertical;
+}
+.sheet ::placeholder {
+  color: #6b6353;
+}
+.lift {
+  margin: 0;
+  font-size: 17px;
+}
+.set {
+  display: grid;
+  grid-template-columns: 48px 1fr 1fr;
+  gap: 10px;
+  align-items: end;
+}
+.set > b {
+  padding-bottom: 11px;
+  font-size: 16px;
+}
+.set + .set label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.set + .set {
+  margin-top: 8px;
+}
+.amount {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+.amount b {
+  min-width: 44px;
+  font-size: 22px;
+  text-align: center;
+}
+.amount button {
+  width: 44px;
+  height: 44px;
+  border: 2px solid #1f1c17;
+  border-radius: 50%;
+  color: #1f1c17;
+  background: #fff;
+  font-size: 24px;
+  line-height: 1;
+}
+.moment p:first-of-type {
+  margin: 0;
+  padding-bottom: 4px;
+  max-height: 320px;
+  overflow: hidden auto;
+  font-size: 16px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.moment q {
+  font-size: 16px;
+  font-weight: 700;
+  -webkit-user-select: all;
+  user-select: all;
+}
+.ends {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 14px;
+}
+.ends .save {
+  flex: 1;
+  min-height: 48px;
+  padding: 6px 16px;
+  border: 0;
+  border-radius: 999px;
+  color: #fbf8f0;
+  background: #1f1c17;
+  font-size: 17px;
+  font-weight: 700;
+}
+.ends .save[aria-disabled='true'] {
+  color: #1f1c17;
+  background: #e6dfcf;
+  cursor: default;
+}
+.sheet .ends .plain {
+  display: inline-block;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 10px;
+  color: #1f1c17;
+}
+.sheet .told {
+  color: #1f1c17;
+  text-align: left;
+}
+.saved {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 16px;
+}
+.saved svg {
+  flex: none;
+}
+.saved p {
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
 </style>
 </head>
 <body>
@@ -1734,27 +1919,32 @@ const drawable = (data) =>
  * options: mode 'page' or 'card'; night; act(say, tell) for the main button;
  * open(tell) for the second one, with openLabel; actLabel to reword the button;
  * tell(words, { say, place }) writes one short line about the button that was pressed;
- * past, an object with ask(args), to put the goblin's history under a page.
+ * past, an object with ask(args), to put the goblin's history under a page;
+ * work, an object with call(name, args), to do the main button's job here instead of
+ * in the chat (see src/act/core.js).
  */
 function draw(root, data, options) {
-  const { mode, act, open, openLabel = 'Open', actLabel = (label) => label } = options;
+  const { mode, act, work, open, openLabel = 'Open', actLabel = (label) => label } = options;
   const card = mode === 'card';
   const { goblin } = data;
   const main = data.empty ? null : data.main;
   const past = card ? undefined : options.past;
   const moods = goblin === 'mood' && !card;
+  const here = work && actOf(data);
+  const held = work ? heldIn(root) : null;
   fill(root, goblin, options, (colors) => {
     const ask = card && !data.empty && data.next?.text;
     const line = `<p class="line">${esc(ask ? `Next: ${ask}` : data.line)}</p>`;
     const button =
-      act && data.action ? `<button class="pill" data-act>${esc(actLabel(data.action.label))}</button>` : '';
+      (act || here) && data.action ? `<button class="pill" data-act>${esc(actLabel(data.action.label))}</button>` : '';
     const second = open ? `<button class="plain" data-more>${esc(openLabel)}</button>` : '';
-    const both = [button && button + toldLine('act'), second && second + toldLine('more')];
+    const sheet = work ? '<section data-sheet></section>' : '';
+    const both = [button && button + sheet + toldLine('act'), second && second + toldLine('more')];
     const small = goblin === 'freedom' ? '' : minis(data, colors);
     if (card) {
       return (
         `<div class="sky in">${hero(goblin, colors, main)}<div>${nameTag(goblin)}${line}</div></div>` +
-        `<div class="hill"><div class="in">${small}${goblin === 'freedom' ? panel(openItems(data, true) + doneItems(data, true)) : ''}${button || second ? `<div class="do">${button}${second}</div>${toldLine('act')}${toldLine('more')}` : ''}</div></div>`
+        `<div class="hill"><div class="in">${small}${goblin === 'freedom' ? panel(openItems(data, true) + doneItems(data, true)) : ''}${button || second ? `<div class="do">${button}${second}</div>${sheet}${toldLine('act')}${toldLine('more')}` : ''}</div></div>`
       );
     }
     const [toward, section] = past ? [historyButton, `<p class="hidden" role="status" data-aloud></p><section class="past" data-past></section>`] : ['', ''];
@@ -1770,11 +1960,26 @@ function draw(root, data, options) {
     return `${toward}${nameTag(goblin)}${sky}<div class="hill"><div class="in">${now}${both[0]}${section}${both[1]}</div></div>`;
   });
   const [tellAct, tellMore] = [teller(root, 'act'), teller(root, 'more')];
-  root.querySelector('[data-act]')?.addEventListener('click', () => act(String(data.action.say), tellAct));
+  const say = String(data.action?.say);
+  const start = (otherwise) => void startAct(root, work, data, tellAct, otherwise);
+  const refused = () => tellAct(REFUSED, { say });
+  root.querySelector('[data-act]')?.addEventListener('click', () => {
+    if (here && (work.sure || !act)) return start(act ? () => act(say, tellAct) : refused);
+    // A chat that doesn't list tool calls may still allow them, so they're worth a try once it refuses the
+    // words. The person may have been the one to refuse, so never for what would be done at once.
+    return act(say, tellAct, here && !here.once ? () => start(refused) : undefined);
+  });
   root.querySelector('[data-more]')?.addEventListener('click', () => open(tellMore));
-  if (!card) drawPast(root, past, data, palette(goblin, options.night));
+  if (work) drawSheet(root, work, { held });
+  if (card) return;
+  drawPast(root, past, data, palette(goblin, options.night));
+  if (past?.first) {
+    past.first = false;
+    root.querySelector('[data-history]')?.click();
+  }
 }
 
+const REFUSED = 'That didn’t go through. You can say:';
 /** Where a button's answer goes. It is there from the start, so screen readers hear it fill. */
 const toldLine = (button) => `<p class="told" role="status" data-told="${button}"></p>`;
 /**
@@ -4332,11 +4537,691 @@ function drawPast(root, past, data, colors) {
     read(from + Math.min(1, Math.max(0, along)) * (end - from));
   });
 }
+// What a main button does without leaving the card. Some chats refuse the
+// button's sentence, so the page can save to the goblin's own service instead.
+// A chat shows no prompt for that. So nothing is saved before a second press on
+// a button that names what it will save, and the words that follow come from
+// the service's answer.
+
+/**
+ * One entry for each goblin, and in it one for each button it handles, by the button's words:
+ * title   the words over the form
+ * load    (call, data) => the state the form opens with, or null when it can't be read
+ * form    (state) => markup, made with the parts below
+ * live    (state) => the part of it that follows what is typed
+ * save    (state) => [the save button's words, whether it can be pressed]. Left out when there is nothing to save
+ * steps   [(state, { key, at, answers }) => [tool, arguments]], in order. A step can be null, or
+ *         { stop: words } when an answer before it shows there is nothing left to save
+ * said    (answers, state) => what was saved, in words
+ * partly  (state, answers) => keeps what an early step wrote when a later one was refused
+ * why     { code: words } for refusals a person can do something about in the form
+ * gone    { code: words } for refusals that mean the form is out of date, so it closes
+ * once    true when one press is enough, because nothing is written down that could be wrong
+ * board   true when the answer is a dashboard to show
+ * history true when the button leads to the history
+ */
+const ACTS = {};
+/** The tool that draws each goblin again after a save. Two of them need to know the person's day. */
+const BOARDS = {
+  macro: ['macro_show_dashboard'],
+  iron: ['iron_goblin_show_dashboard'],
+  habit: ['habit_show_dashboard', { zone: true }],
+  mood: ['mood_show_dashboard'],
+  gumption: ['gumption_show_dashboard', { zone: true }],
+  freedom: ['freedom_show_dashboard'],
+  shoppin: ['shoppin_show_dashboard'],
+};
+const boardOf = (goblin) => {
+  const [name, { zone = false } = {}] = BOARDS[goblin];
+  return [name, zone ? { timezone: zoneName() } : {}];
+};
+const actOf = ({ goblin, action }) => {
+  const acts = Object.hasOwn(ACTS, goblin) ? ACTS[goblin] : {};
+  return Object.hasOwn(acts, String(action?.label)) ? acts[action.label] : null;
+};
+
+/* ---------- parts of a form ---------- */
+/** A question over its answers. */
+const asking = (label, id) => `<h3 id="ask-${id}">${esc(label)}</h3>`;
+/** Answers to pick from, as [value, words]. With `many`, more than one can be picked. */
+const picks = (name, label, options, { many = false, hint = '' } = {}) =>
+  `${asking(label, name)}${hint ? `<p class="fine">${esc(hint)}</p>` : ''}<div class="picks" role="group" aria-labelledby="ask-${name}">${options
+    .map(
+      ([value, words, small = '']) =>
+        `<button type="button" data-pick="${name}" data-to="${esc(value)}" ${many ? 'data-many' : ''} aria-pressed="false">${esc(words)}${small ? `<small>${esc(small)}</small>` : ''}</button>`,
+    )
+    .join('')}</div>`;
+const typed = (state, name, label, { long = false, number = false, placeholder = '', most = 200, plain = false } = {}) => {
+  const shared = `data-in="${name}" id="in-${name}" maxlength="${most}" placeholder="${esc(placeholder)}" autocomplete="off"${plain ? ' autocapitalize="off" spellcheck="false"' : ''}`;
+  const words = `<label class="over-in" for="in-${name}">${esc(label)}</label>`;
+  return long
+    ? `${words}<textarea ${shared} rows="2">${esc(state[name] ?? '')}</textarea>`
+    : `${words}<input ${shared} ${number ? 'inputmode="decimal"' : ''} value="${esc(state[name] ?? '')}">`;
+};
+const NERVES = [0, 1, 2, 3, 4].map((n) => [String(n), String(n)]);
+/** A plain number as the services take it, or null. Some keypads only have a comma. */
+const numberIn = (value, { whole = false } = {}) => {
+  const said = String(value ?? '')
+    .trim()
+    .replace(',', '.');
+  return (whole ? /^\d{1,4}$/ : /^\d{1,6}(\.\d{1,6})?$/).test(said) ? said : null;
+};
+const listed = (words) =>
+  words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')}${words.length > 2 ? ',' : ''} and ${words.at(-1)}`;
+const clock = (at) => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const zoneName = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
+const newKey = () =>
+  `card-${[...crypto.getRandomValues(new Uint8Array(16))].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
+
+/* ---------- the sheet the form is on ---------- */
+const UNSURE = 'No answer yet, so it may or may not be saved. Check again, and it won’t be saved twice.';
+const LEFT = 'That may still save. Press the button again to check.';
+const cantSave = (say) => ({ words: 'That didn’t save. You can try again, or say:', say });
+
+/*
+ * An open form is `work.now`: { act, state, step, say, note, attempt }.
+ * step     'getting', 'form', 'saved' or 'missed'
+ * attempt  what the last press sent: { state, key, at, answers }. It is kept until the
+ *          service says yes or no, so a second press sends the same thing with the same
+ *          key, and an answer that comes late is read against what was sent.
+ * unsure   true when nobody can say yet whether it was saved. The form stays shut then.
+ * A form closed before its answer came waits in `work.left`.
+ */
+function sheetHtml(now) {
+  const { act, state, step } = now;
+  const close = (words) => `<button type="button" class="plain" data-close>${words}</button>`;
+  if (step === 'getting') return `<div class="panel sheet"><p class="none" role="status">One moment…</p><div class="ends">${close('Close')}</div></div>`;
+  if (step === 'saved' || step === 'missed')
+    return `<div class="panel sheet saved" tabindex="-1" data-first>${step === 'saved' ? check(true) : ''}<p>${esc(now.words)}</p></div>`;
+  return (
+    `<div class="panel sheet" role="group" aria-labelledby="sheet-title"><h2 id="sheet-title" tabindex="-1" data-first>${esc(act.title)}</h2>` +
+    `<div data-form>${act.form(state)}<div data-live>${act.live?.(state) ?? ''}</div></div>` +
+    '<p class="told" role="status" data-note></p>' +
+    `<div class="ends">${act.save ? '<button type="button" class="save" data-save></button>' : ''}${close('Close')}</div></div>`
+  );
+}
+
+/** What the person is in the middle of using, so a redraw can hand it back. */
+function heldIn(root) {
+  const place = root.querySelector('[data-sheet]');
+  const used = place?.contains?.(document.activeElement) ? document.activeElement : null;
+  if (!used) return null;
+  const { in: name, pick, to, add } = used.dataset;
+  const part = name ? `[data-in="${name}"]` : pick || add ? `[data-${pick ? 'pick' : 'add'}="${pick ?? add}"]` : 'save' in used.dataset ? '[data-save]' : '[data-first]';
+  return { part, to, from: name ? used.selectionStart : null, end: name ? used.selectionEnd : null };
+}
+
+/**
+ * Draws the open form, if there is one, and answers its buttons. `work` belongs to
+ * whoever opened the page and outlives a redraw. `held` is from heldIn(), and `focus`
+ * moves to the top of the sheet.
+ */
+function drawSheet(root, work, { focus = false, held = null } = {}) {
+  const place = root.querySelector('[data-sheet]');
+  if (!place) return;
+  const { now } = work;
+  const open = Boolean(now) && (now.step === 'getting' || now.step === 'form');
+  root.toggleAttribute?.('data-busy', open);
+  place.innerHTML = now ? sheetHtml(now) : '';
+  if (!now) return;
+  const find = (selector) => place.querySelector(selector);
+  const note = () => {
+    const line = find('[data-note]');
+    if (line) line.innerHTML = now.note ? esc(now.note.words) + (now.note.say ? ` <q>${esc(now.note.say)}</q>` : '') : '';
+  };
+  /** Brings the buttons up to date with the state, without touching what is being typed in. */
+  const settle = () => {
+    for (const button of place.querySelectorAll('[data-pick]')) {
+      const { pick, to } = button.dataset;
+      const kept = now.state[pick];
+      button.setAttribute('aria-pressed', String('many' in button.dataset ? kept.includes(to) : kept === to));
+    }
+    find('[data-form]')?.toggleAttribute('inert', Boolean(now.attempt));
+    const button = find('[data-save]');
+    if (!button) return;
+    const [words, ready] = now.act.save(now.state);
+    const shut = now.attempt ? !now.unsure : !ready;
+    button.textContent = now.attempt ? (now.unsure ? 'Check again' : 'Saving…') : words;
+    // Never `disabled`, which would drop the focus of whoever just pressed it.
+    button.setAttribute('aria-disabled', String(shut));
+    find('[data-close]').textContent = now.attempt ? 'Close' : 'Not now';
+  };
+  const changed = () => {
+    now.note = null;
+    note();
+    const live = find('[data-live]');
+    if (live && now.act.live) live.innerHTML = now.act.live(now.state);
+    settle();
+  };
+  const again = (part, to) => [...place.querySelectorAll(part)].find((other) => to === undefined || other.dataset.to === to);
+  now.update = () => {
+    note();
+    settle();
+  };
+  place.onclick = ({ target }) => {
+    const button = target.closest('button');
+    if (!button || button.getAttribute('aria-disabled') === 'true') return;
+    const { pick, to, add } = button.dataset;
+    if (pick) {
+      const kept = now.state[pick];
+      if (!('many' in button.dataset)) now.state[pick] = to;
+      else now.state[pick] = kept.includes(to) ? kept.filter((other) => other !== to) : [...kept, to];
+      changed();
+      // What follows the form may have been drawn again under the finger.
+      if (!button.isConnected) again(`[data-pick="${pick}"]`, to)?.focus({ preventScroll: true });
+    } else if (add) {
+      now.state[add] = String(Math.min(99, Math.max(0.5, Number(now.state[add]) + Number(to))));
+      changed();
+      again(`[data-add="${add}"]`, to)?.focus({ preventScroll: true });
+    } else if ('save' in button.dataset) void save(root, work, now);
+    else if ('close' in button.dataset) closeSheet(root, work);
+  };
+  place.oninput = ({ target }) => {
+    if (!target.dataset.in) return;
+    now.state[target.dataset.in] = target.value;
+    changed();
+  };
+  // Return puts the keyboard away. It never saves, because on a phone it is easy to hit.
+  place.onkeydown = (event) => {
+    if (event.key === 'Enter' && event.target.matches('input')) {
+      event.preventDefault();
+      event.target.blur();
+    }
+  };
+  now.update();
+  if (focus) {
+    const first = find('[data-first]');
+    first?.focus({ preventScroll: true });
+    first?.scrollIntoView?.({ block: 'nearest' });
+  } else if (held) {
+    const used = again(held.part, held.to) ?? find('[data-first]');
+    used?.focus({ preventScroll: true });
+    if (held.from !== null) used?.setSelectionRange?.(held.from, held.end);
+  }
+}
+
+function closeSheet(root, work) {
+  const { now } = work;
+  work.now = null;
+  work.left = now?.attempt ? now : null;
+  drawSheet(root, work);
+  root.querySelector('[data-act]')?.focus({ preventScroll: true });
+  if (work.left) teller(root, 'act')(LEFT);
+}
+
+/** Shows what came of a save: in its own form, or on the card when that was closed meanwhile. */
+function endSheet(root, work, now, step, words) {
+  const open = work.now === now;
+  if (work.left === now) work.left = null;
+  // Another form is open by now. The card's own numbers still follow.
+  if (!open && work.now && work.now.step !== 'saved' && work.now.step !== 'missed') return;
+  if (!open) teller(root, 'act')('');
+  work.now = { step, words };
+  drawSheet(root, work, { focus: open });
+}
+
+/** Asks for each step in turn. Steps that already have their answer aren't asked again. */
+async function takeSteps(work, act, attempt) {
+  const { state, answers } = attempt;
+  for (const [i, step] of act.steps.entries()) {
+    if (i in answers) continue;
+    const request = step(state, attempt);
+    if (request?.stop) return { ok: false, refused: true, stop: request.stop };
+    const answer = request ? await work.call(...request) : { ok: true, data: null };
+    if (!answer.ok) return answer;
+    answers[i] = answer.data;
+  }
+  return { ok: true };
+}
+const pause = (after) => new Promise((resolve) => setTimeout(() => resolve('silent'), after));
+const attemptOf = (state, more) => ({ state: JSON.parse(JSON.stringify(state)), key: newKey(), at: new Date().toISOString(), answers: [], ...more });
+const wordsFor = (table, code) => (Object.hasOwn(table ?? {}, String(code)) ? table[code] : null);
+
+/** Sends what the form holds, or asks again about what it sent before. */
+async function save(root, work, now) {
+  const { act } = now;
+  now.attempt ??= attemptOf(now.state);
+  const { attempt } = now;
+  now.turn = (now.turn ?? 0) + 1;
+  const { turn } = now;
+  // An earlier press may be the one that is answered. Only the first yes or no counts.
+  const current = () => now.attempt === attempt && !attempt.over;
+  const latest = () => current() && turn === now.turn;
+  const unsure = () => {
+    Object.assign(now, { unsure: true, note: { words: UNSURE } });
+    now.update();
+  };
+  Object.assign(now, { unsure: false, note: { words: 'Saving…' } });
+  now.update();
+  const result = takeSteps(work, act, attempt);
+  if ((await Promise.race([result, pause(PATIENCE)])) === 'silent' && latest()) unsure();
+  const answer = await result;
+  if (answer.ok) {
+    if (attempt.over) return;
+    attempt.over = true;
+    endSheet(root, work, now, 'saved', act.said(attempt.answers, attempt.state));
+    void work.fresh();
+  } else if (!answer.refused) {
+    if (latest()) unsure();
+  } else if (current()) {
+    // Nothing was saved, so the next press is a new one.
+    now.attempt = null;
+    now.unsure = false;
+    const gone = answer.stop ?? wordsFor(act.gone, answer.code);
+    if (gone || work.left === now) {
+      endSheet(root, work, now, 'missed', gone ?? 'That didn’t save. Press the button to try again.');
+      void work.fresh();
+      return;
+    }
+    act.partly?.(now.state, attempt.answers);
+    const words = wordsFor(act.why, answer.code);
+    now.note = words ? { words } : cantSave(now.say);
+    if (act.partly) drawSheet(root, work, { held: heldIn(root) });
+    else now.update();
+  }
+}
+
+/** Does what one press is enough for. */
+async function doOnce(root, work, data, act, tell, otherwise) {
+  const attempt = attemptOf({}, { data });
+  work.once = attempt;
+  const steps = takeSteps(work, act, attempt);
+  if ((await Promise.race([steps, pause(PATIENCE)])) === 'silent' && work.once === attempt) tell('No answer yet. You can press again.');
+  const answer = await steps;
+  if (work.once !== attempt) return;
+  work.once = null;
+  tell('');
+  if (!answer.ok) otherwise();
+  else if (act.board) work.show(attempt.answers[0]);
+  else {
+    if (!work.now || work.now.step === 'saved' || work.now.step === 'missed') {
+      work.now = { step: 'saved', words: act.said(attempt.answers) };
+      drawSheet(root, work, { focus: true });
+    }
+    void work.fresh();
+  }
+}
+
+/** What the form opens with. Where nobody said that tools can be called, a read finds out before anyone fills it in. */
+async function opening(work, act, data) {
+  if (!work.sure && !(await work.call(...boardOf(data.goblin))).ok) return null;
+  return act.load(work.call, data);
+}
+
+/** Answers the main button. `otherwise` is for when the goblin's service can't be reached from here. */
+async function startAct(root, work, data, tell, otherwise) {
+  const act = actOf(data);
+  if (act.history) {
+    work.history(tell, otherwise);
+    return;
+  }
+  tell('');
+  if (act.once) {
+    await doOnce(root, work, data, act, tell, otherwise);
+    return;
+  }
+  // Closed before its answer came: back to that one first, so it can't be saved again beside it.
+  if (work.left?.act === act) {
+    work.now = work.left;
+    work.left = null;
+    drawSheet(root, work, { focus: true });
+    return;
+  }
+  const now = { act, state: {}, step: 'getting', say: String(data.action.say) };
+  work.now = now;
+  drawSheet(root, work);
+  // A chat that never answers would leave the form waiting for good.
+  const state = await Promise.race([opening(work, act, data).catch(() => null), pause(PATIENCE)]);
+  if (work.now !== now) return;
+  if (!state || state === 'silent') {
+    closeSheet(root, work);
+    otherwise();
+    return;
+  }
+  Object.assign(now, { state, step: 'form' });
+  drawSheet(root, work, { focus: true });
+}
+ACTS.macro = {
+  'Log food': {
+    title: 'What did you eat?',
+    async load(call) {
+      const { ok, data } = await call('macro_search_foods', { query: '' });
+      return ok ? { foods: list(data.items), find: '', food: null, servings: '1' } : null;
+    },
+    form: (state) =>
+      state.foods.length
+        ? typed(state, 'find', 'Find a saved food', { placeholder: 'Type part of its name' })
+        : '<p class="none">No saved foods yet. Tell your chat what you ate, and it’s saved for next time.</p>',
+    live(state) {
+      const { foods, find, food, servings } = state;
+      if (!foods.length) return '';
+      const shown = foods.filter(({ name }) => String(name).toLowerCase().includes(find.trim().toLowerCase()));
+      const most = 5;
+      const options = shown.slice(0, most);
+      const picked = foods.find(({ id }) => String(id) === food);
+      if (picked && !options.includes(picked)) options.unshift(picked);
+      const rest = shown.length - most;
+      const choice = options.length
+        ? picks('food', 'Saved foods', options.map((f) => [String(f.id), f.name, `${amount(Number(f.calories))} calories, ${f.serving_description}`]), { hint: rest > 0 ? `${rest} more. Type to find them.` : '' })
+        : '<p class="fine">Nothing saved by that name. For a new food, tell your chat what you ate.</p>';
+      const each = picked ? `One is ${picked.serving_description}.` : '';
+      return `${choice}${picked ? `${asking('How many servings?', 'servings')}<div class="amount"><button type="button" data-add="servings" data-to="-0.5" aria-label="Half a serving less">−</button><b>${esc(amount(Number(servings)))}</b><button type="button" data-add="servings" data-to="0.5" aria-label="Half a serving more">+</button></div><p class="fine">${esc(each)}</p>` : ''}`;
+    },
+    save({ foods, food, servings }) {
+      const picked = foods.find(({ id }) => String(id) === food);
+      return picked ? [`Log ${amount(Number(servings))} of ${cut(picked.name, 28)}`, true] : ['Pick a food', false];
+    },
+    steps: [
+      ({ foods, food, servings }, { key, at }) => {
+        const { id, profile_version: version } = foods.find((f) => String(f.id) === food);
+        return ['macro_log_known_food', { client_key: key, food_id: id, servings, consumed_at: at, ...(version ? { expected_profile_version: version } : {}) }];
+      },
+    ],
+    said: ([{ item, servings, totals, consumed_at: at }]) =>
+      `Logged ${things(Number(servings), 'serving')} of ${item} at ${clock(at)}: ${amount(Number(totals.calories))} calories.`,
+    gone: {
+      STALE_FOOD_PROFILE: 'Not logged, because that food was changed meanwhile. Press Log food to see it as it is now.',
+      NOT_FOUND: 'Not logged, because that food isn’t saved any more.',
+    },
+  },
+};
+{
+  const SETS = [1, 2, 3];
+  ACTS.iron = {
+    'Past workouts': { history: true },
+    'Record this lift': {
+      title: 'Record this lift',
+      load(_call, { lift }) {
+        if (!lift) return null;
+        const load = Number.isFinite(lift.weight) ? String(lift.weight) : '';
+        return { lift, load1: load, load2: load, load3: load, reps1: '', reps2: '', reps3: '', left: null };
+      },
+      form: (state) =>
+        `<p class="lift">${esc(state.lift.name)}</p>${SETS.map(
+          (n) =>
+            `<div class="set"><b>Set ${n}</b><span>${typed(state, `load${n}`, `Weight in ${state.lift.unit}`, { number: true, most: 13 })}</span><span>${typed(state, `reps${n}`, 'Reps', { number: true, most: 4 })}</span></div>`,
+        ).join('')}${picks('left', 'Reps you had left at the end', [...NERVES.slice(0, 3), ['3', '3 or more']])}`,
+      save(state) {
+        const typedIn = (part) => SETS.every((n) => state[`${part}${n}`].trim());
+        if (!typedIn('load') || !typedIn('reps')) return ['Fill in all three sets', false];
+        if (!SETS.every((n) => numberIn(state[`load${n}`]))) return ['Check the weights', false];
+        if (!SETS.every((n) => numberIn(state[`reps${n}`], { whole: true }))) return ['Check the reps', false];
+        return state.left === null ? ['Pick the reps you had left', false] : ['Record 3 sets', true];
+      },
+      steps: [
+        (state, { key }) => [
+          'iron_goblin_record_exercise_result',
+          {
+            workout_id: state.lift.workout_id,
+            prescription_id: state.lift.prescription_id,
+            expected_exercise_id: state.lift.exercise_id,
+            sets: SETS.map((n) => ({ reps: Number(state[`reps${n}`]), load: numberIn(state[`load${n}`]) })),
+            unit: state.lift.unit,
+            final_set_rir: Number(state.left),
+            idempotency_key: key,
+          },
+        ],
+      ],
+      said: ([{ exercise, set_weights: weights, unit }], state) =>
+        `Recorded ${exercise}: ${listed(SETS.map((n, i) => `${amount(weights[i])} ${unit} for ${Number(state[`reps${n}`])}`))}.`,
+      why: { INVALID_RESULT: 'Those numbers weren’t taken. Check that your equipment has each weight.' },
+      gone: {
+        WORKOUT_STATE_CONFLICT: 'Not recorded, because this workout changed since the card was drawn.',
+        WORKOUT_OR_PRESCRIPTION_NOT_FOUND: 'Not recorded, because this workout changed since the card was drawn.',
+      },
+    },
+  };
+}
+{
+  const isDone = ({ observations }) => list(observations).some(({ kind }) => kind === 'completion');
+  const nameOf = ({ open, habit }) => open.find(([id]) => id === habit)?.[1];
+  ACTS.habit = {
+    'See my habits': { history: true },
+    'Check one off': {
+      title: 'Which one did you do?',
+      async load(call) {
+        const { ok, data } = await call('habits_today', { timezone: zoneName() });
+        if (!ok) return null;
+        const open = list(data.habits).filter((item) => item.due && !isDone(item));
+        return { open: open.map(({ habit }) => [String(habit.id), String(habit.name)]), habit: null };
+      },
+      form: ({ open }) => (open.length ? picks('habit', 'Open today', open) : '<p class="none">Nothing left open today.</p>'),
+      save(state) {
+        const name = nameOf(state);
+        return name ? [`Check off ${cut(name, 32)}`, true] : [state.open.length ? 'Pick one' : 'Nothing to check off', false];
+      },
+      steps: [
+        // It may have been checked off in the chat, or on another card, since this form opened.
+        () => ['habits_today', { timezone: zoneName() }],
+        (state, { key, at, answers: [now] }) =>
+          list(now.habits).some((item) => String(item.habit.id) === state.habit && isDone(item))
+            ? { stop: `${nameOf(state)} is already checked off today.` }
+            : ['habit_event_record', { habit_id: state.habit, kind: 'completion', occurred_at: at, idempotency_key: key }],
+      ],
+      said: ([, { occurred_at: at }], state) => `Checked off ${nameOf(state)} at ${clock(at)}.`,
+    },
+  };
+}
+{
+  const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const START = ['Happy', 'Calm', 'Surprised', 'Afraid', 'Angry', 'Sad', 'Tired'];
+  /** A word the log doesn't have yet carries this instead of an ID. */
+  const NEW = 'new ';
+  const isNew = (id) => id.startsWith(NEW);
+  /** Everything picked or typed, once each, as [id, name]. A typed word the log has counts as picking it. */
+  const chosen = ({ words, feelings, another }) => {
+    const picked = words.filter(([id]) => feelings.includes(id));
+    const typedIn = another.trim();
+    if (!typedIn || picked.some(([, name]) => same(name, typedIn))) return picked;
+    return [...picked, words.find(([, name]) => same(name, typedIn)) ?? [NEW + typedIn, typedIn]];
+  };
+  const fresh = (state) => chosen(state).filter(([id]) => isNew(id));
+  const putAway = ({ away, another }) => away.some((name) => same(name, another));
+  // Seven to start with, and one from the box.
+  const MOST = START.length + 1;
+  ACTS.mood = {
+    'Check in': {
+      title: 'How are you?',
+      async load(call) {
+        const all = [];
+        let cursor;
+        // The list comes in pages. Five hold more words than anyone would scroll through.
+        for (let page = 0; page < 5 && (page === 0 || cursor); page += 1) {
+          const { ok, data } = await call('mood_list_emotions', { limit: 100, include_archived: true, ...(cursor ? { cursor } : {}) });
+          if (!ok) return null;
+          all.push(...list(data.items));
+          cursor = data.next_cursor;
+        }
+        const words = all.filter(({ active }) => active !== false).map(({ id, name }) => [String(id), String(name)]);
+        const away = all.filter(({ active }) => active === false).map(({ name }) => String(name));
+        // A log with no words yet starts with the seven the circles are drawn for.
+        return { words: words.length ? words : START.filter((name) => !away.some((other) => same(name, other))).map((name) => [NEW + name, name]), away, feelings: [], another: '', note: '' };
+      },
+      form: (state) =>
+        (state.words.length ? picks('feelings', 'Pick all that fit', state.words, { many: true }) : '') +
+        typed(state, 'another', 'Another word, if you like', { most: 60 }) +
+        typed(state, 'note', 'A note, if you like', { long: true, most: 2000 }),
+      save(state) {
+        if (putAway(state)) return ['That word is archived', false];
+        const n = chosen(state).length;
+        return n ? [`Check in with ${things(n, 'feeling')}`, true] : ['Pick a feeling', false];
+      },
+      steps: [
+        ...Array.from({ length: MOST }, (_, i) => (state, { key }) => {
+          const [, name] = fresh(state)[i] ?? [];
+          return name ? ['mood_create_emotion', { name, idempotency_key: `${key}-${i}` }] : null;
+        }),
+        (state, { key, at, answers }) => {
+          const ids = [...chosen(state).filter(([id]) => !isNew(id)).map(([id]) => id), ...answers.filter(Boolean).map(({ id }) => id)];
+          return [
+            'mood_create_check_in',
+            {
+              occurredAt: at,
+              source: 'spontaneous',
+              selections: ids.map((emotionId) => ({ emotionId })),
+              ...(state.note.trim() ? { note: state.note.trim() } : {}),
+              idempotency_key: key,
+            },
+          ];
+        },
+      ],
+      /** Words that were added stay, so the next press doesn't add them again. */
+      partly(state, answers) {
+        for (const { id, name } of answers.filter(Boolean)) {
+          state.words = [...state.words.filter(([, other]) => !same(other, name)), [String(id), String(name)]];
+          state.feelings = [...state.feelings.filter((other) => !same(other, NEW + name)), String(id)];
+          if (same(state.another, name)) state.another = '';
+        }
+      },
+      said(answers) {
+        const { selections, occurredAt, note } = answers.at(-1);
+        return `Checked in at ${clock(occurredAt)}: ${listed(list(selections).map((s) => String(s.emotionName)))}${note ? ', with your note' : ''}.`;
+      },
+      why: { CONFLICT: 'Your log already has one of those words. Close this, open it again and pick it from the list.' },
+    },
+  };
+}
+{
+  const OUTCOMES = [
+    ['no', 'No'],
+    ['yes', 'Yes'],
+    ['partial', 'Partly'],
+    ['no_response', 'No answer'],
+  ];
+  const HOW = { no: 'They said no', yes: 'They said yes', partial: 'They said partly', no_response: 'They gave no answer' };
+  const rated = (value) => (value === null || value === undefined ? null : Number(value));
+  ACTS.gumption = {
+    'Draw an ask': {
+      once: true,
+      steps: [() => ['gumption_draw_prompt', {}]],
+      said: ([{ prompt_snapshot: ask }]) => `Your next ask: ${ask.invitation_text}`,
+    },
+    'I asked': {
+      title: 'How did it go?',
+      async load(call) {
+        const { ok, data } = await call('gumption_get_current_prompt', {});
+        return ok ? { draw: String(data.id), ask: String(data.prompt_snapshot.title), had: rated(data.before_rating), before: null, after: null, outcome: null, note: '' } : null;
+      },
+      form: (state) =>
+        `<p class="lift">${esc(state.ask)}</p>${picks('outcome', 'What did they say?', OUTCOMES)}` +
+        (state.had === null ? picks('before', 'Nerves before, from 0 to 4', NERVES) : '') +
+        picks('after', 'Nerves after, from 0 to 4', NERVES) +
+        typed(state, 'note', 'A note, if you like', { long: true, most: 2000 }),
+      save({ outcome, after }) {
+        if (!outcome) return ['Pick their answer', false];
+        return after === null ? ['Pick your nerves after', false] : ['Save this ask', true];
+      },
+      steps: [
+        ({ draw, before }) => (before === null ? null : ['gumption_rate_before', { draw_id: draw, rating: Number(before) }]),
+        ({ draw, outcome, after, note }, { key, at }) => [
+          'gumption_complete_attempt',
+          { draw_id: draw, attempted_at: at, after_rating: rated(after), outcome, note: note.trim() || null, idempotency_key: key },
+        ],
+      ],
+      said([, saved], { ask, had, before, after }) {
+        const [from, to] = [had ?? rated(before), rated(after)];
+        const nerves = [from === null ? '' : `${from} before`, to === null ? '' : `${to} after`].filter(Boolean);
+        return `Saved “${ask}”. ${HOW[saved?.outcome] ?? 'It’s written down'}.${nerves.length ? ` Nerves ${nerves.join(', ')}.` : ''}`;
+      },
+      gone: {
+        CONFLICT: 'Not saved, because this ask was already recorded or skipped.',
+        NOT_FOUND: 'Not saved, because this ask was already recorded or skipped.',
+      },
+    },
+  };
+}
+ACTS.freedom = {
+  'Open one': {
+    title: 'Open one',
+    async load(call) {
+      const items = [];
+      let cursor;
+      // The oldest come first, so the newest are on the last page.
+      for (let page = 0; page < 20 && (page === 0 || cursor); page += 1) {
+        const { ok, data } = await call('freedom_list_disturbances', { statuses: ['inbox', 'ready', 'in_repatterning'], limit: 100, ...(cursor ? { cursor } : {}) });
+        if (!ok) return null;
+        items.push(...list(data.items));
+        cursor = data.next_cursor;
+      }
+      const open = items.filter(({ snoozed_until: until }) => !until || Date.parse(until) <= Date.now());
+      return { open: open.sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at)), moment: null };
+    },
+    form: ({ open }) =>
+      open.length
+        ? picks('moment', 'Waiting, newest first', open.slice(0, 20).map((m) => [String(m.id), m.title || 'Untitled moment', dayName(dayOf(m.occurred_at))]), { hint: open.length > 20 ? `The newest 20 of ${open.length}.` : '' })
+        : '<p class="none">Nothing waiting.</p>',
+    live({ open, moment }) {
+      const held = open.find(({ id }) => String(id) === moment);
+      if (!held) return '';
+      const title = held.title || 'Untitled moment';
+      return `<div class="moment"><h3>${esc(title)}</h3><p>${esc(held.raw_note || held.what_happened || 'No words with this one.')}</p><p class="fine">To work through it, say:</p><q>${esc(`Let’s work through ‘${title}’.`)}</q></div>`;
+    },
+  },
+  'Note a moment': {
+    title: 'Note a moment',
+    load: () => ({ title: '', words: '' }),
+    form: (state) => typed(state, 'title', 'A few words for it', { most: 200 }) + typed(state, 'words', 'What happened, if you like', { long: true, most: 5000 }),
+    save: ({ title, words }) => (title.trim() || words.trim() ? ['Note it', true] : ['Write a few words', false]),
+    steps: [
+      ({ title, words }, { key, at }) => [
+        'freedom_create_disturbance',
+        { idempotency_key: key, occurred_at: at, ...(title.trim() ? { title: title.trim() } : {}), ...(words.trim() ? { raw_note: words.trim() } : {}) },
+      ],
+    ],
+    said: ([{ record }]) => (record.title ? `Noted “${record.title}”. No hurry on it.` : 'Noted. No hurry on it.'),
+  },
+};
+{
+  const link = ({ url }) => {
+    const said = url.trim();
+    return said === '' || /^https?:\/\/[^\s/]+\.\S+$/i.test(said) ? said : null;
+  };
+  ACTS.shoppin = {
+    'Add something': {
+      title: 'What caught your eye?',
+      load: () => ({ name: '', why: '', url: '' }),
+      form: (state) =>
+        typed(state, 'name', 'What is it?', { most: 200 }) +
+        typed(state, 'why', 'Why, if you like', { long: true, most: 2000 }) +
+        typed(state, 'url', 'A link, if you have one', { most: 2000, placeholder: 'https://', plain: true }),
+      save(state) {
+        if (!state.name.trim()) return ['Give it a name', false];
+        return link(state) === null ? ['Links start with https://', false] : [`Add ${cut(state.name.trim(), 32)}`, true];
+      },
+      steps: [
+        (state, { key }) => [
+          'create_item',
+          {
+            idempotencyKey: key,
+            item: { title: state.name.trim(), ...(state.why.trim() ? { notes: state.why.trim() } : {}), ...(link(state) ? { sourceUrl: link(state) } : {}) },
+          },
+        ],
+      ],
+      said: ([{ title, sourceUrl, notes }]) =>
+        `Added ${title} to your list${notes || sourceUrl ? `, with ${listed([notes ? 'your note' : '', sourceUrl ? 'the link' : ''].filter(Boolean))}` : ''}.`,
+    },
+  };
+}
+ACTS.wavelength = {
+  'Next phase': {
+    once: true,
+    board: true,
+    steps: [
+      (_state, { data }) => {
+        const [, now, all] = /(\d+) of (\d+)/.exec(data.main?.label ?? '') ?? [0, 0, 6];
+        return ['wavelength_show_dashboard', { phase_id: (Number(now) % Number(all)) + 1 }];
+      },
+    ],
+  },
+};
 // The page's side of MCP Apps (spec 2026-01-26): plain JSON-RPC over
 // postMessage with the chat that embeds it. It asks for nothing it doesn't use.
 const SITE = 'https://geoffe-gallinger.com/workshop/';
 /** How long a pressed button waits before it says that no answer came. */
 const PATIENCE = 6000;
+const NO_SUCH_METHOD = -32601;
+/** How two of the services say no in words alone. */
+const SAID_NO = /^(Error executing tool|MCP error -32602|invalid_tool_arguments)/;
 const prefersNight = () => matchMedia('(prefers-color-scheme: dark)').matches;
 
 function connectToChat(root) {
@@ -4348,6 +5233,7 @@ function connectToChat(root) {
   let data = null;
   let drawn = '';
   let past = null;
+  const work = { now: null, left: null, once: null, sure: false };
 
   const post = (message) => host.postMessage({ jsonrpc: '2.0', ...message }, '*');
   const notify = (method, params = {}) => post({ method, params });
@@ -4394,7 +5280,7 @@ function connectToChat(root) {
     else await openLink(tell);
   }
   let taps = 0;
-  async function send(say, tell) {
+  async function send(say, tell, otherwise) {
     taps += 1;
     const tap = taps;
     // After a second tap, only that one's answer matters.
@@ -4403,8 +5289,10 @@ function connectToChat(root) {
     const answer = press('ui/message', { role: 'user', content: [{ type: 'text', text: say }] });
     if ((await soon(answer)) === 'silent') tellLatest('No answer from the chat. You can say:', { say });
     // It may still come, once the person has allowed it.
-    if ((await answer) === 'refused') tellLatest('That didn’t go through. You can say:', { say });
-    else tellLatest('Carry on in the chat.');
+    if ((await answer) === 'refused') {
+      if (otherwise && tap === taps) otherwise();
+      else tellLatest(REFUSED, { say });
+    } else tellLatest('Carry on in the chat.');
   }
   function second() {
     if (!full() && context.availableDisplayModes?.includes('fullscreen'))
@@ -4412,6 +5300,10 @@ function connectToChat(root) {
     if (can.openLinks && link())
       return { openLabel: full() ? 'Open on the web' : 'Open', open: openLink };
     return {};
+  }
+  function canWork() {
+    work.sure = Boolean(can.serverTools);
+    return work;
   }
   /** The history comes through the chat, and only once the page is opened. */
   function history() {
@@ -4425,6 +5317,48 @@ function connectToChat(root) {
     };
     return past;
   }
+  /**
+   * Asks the goblin's own service, through the chat. Only what the person pressed for goes
+   * this way. `refused` is true only when the service itself said no. An error from the chat,
+   * such as a time limit, says nothing about whether the service did it.
+   */
+  async function call(name, args) {
+    const answer = await ask('tools/call', { name, arguments: args }).catch((error) => error);
+    // The chat has no way to call tools, so nothing was done.
+    if (answer?.code === NO_SUCH_METHOD) return { ok: false, refused: true };
+    const body = answer?.structuredContent;
+    const said = String(list(answer?.content)[0]?.text ?? '');
+    if (answer?.isError || body?.ok === false || !body)
+      return { ok: false, code: body?.error?.code, refused: Boolean(body?.ok === false || body?.error || SAID_NO.test(said)) };
+    return { ok: true, data: body.ok === true && body.data ? body.data : body };
+  }
+  let asked = 0;
+  Object.assign(work, {
+    call,
+    /** Draws the numbers again after a save. The old ones stay when that fails, or when newer ones came meanwhile. */
+    async fresh() {
+      asked += 1;
+      const mine = asked;
+      const { ok, data: next } = await call(...boardOf(data.goblin));
+      if (ok && mine === asked) work.show(next);
+    },
+    show(next) {
+      if (!drawable(next) || next.goblin !== data.goblin) return;
+      data = next;
+      show();
+      if (full()) past?.again?.();
+    },
+    /** Leads to the history, which only the opened page has. */
+    history(tell, otherwise) {
+      const page = history();
+      if (!page) otherwise();
+      else if (full()) root.querySelector('[data-history]')?.click();
+      else {
+        page.first = true;
+        void openFull(tell);
+      }
+    },
+  });
   function show() {
     const inset = context.safeAreaInsets ?? {};
     document.documentElement.style.setProperty('--inset-top', `${count(inset.top)}px`);
@@ -4438,7 +5372,7 @@ function connectToChat(root) {
     if (next === drawn) return;
     drawn = next;
     const act = can.message ? send : undefined;
-    draw(root, data, { mode: full() ? 'page' : 'card', night, act, past: history(), ...second() });
+    draw(root, data, { mode: full() ? 'page' : 'card', night, act, past: history(), work: canWork(), ...second() });
   }
   function result(value) {
     if (value?.isError || !drawable(value?.structuredContent)) {
@@ -4450,7 +5384,12 @@ function connectToChat(root) {
       root.append(sorry);
       return;
     }
-    if (past && data?.goblin !== value.structuredContent.goblin) past = null;
+    if (data?.goblin !== value.structuredContent.goblin) {
+      past = null;
+      Object.assign(work, { now: null, left: null, once: null });
+    }
+    // Numbers that were asked for before these are older.
+    asked += 1;
     data = value.structuredContent;
     show();
     // The history may have changed even when today's numbers haven't.
@@ -4471,14 +5410,14 @@ function connectToChat(root) {
     if (message.method === undefined) {
       const pending = waiting.get(message.id);
       waiting.delete(message.id);
-      if (message.error) pending?.reject(new Error(message.error.message));
+      if (message.error) pending?.reject(Object.assign(new Error(message.error.message), { code: message.error.code }));
       else pending?.resolve(message.result);
     } else if (message.id !== undefined) {
       // The chat may ping or say it is about to remove the card.
       const known = message.method === 'ping' || message.method === 'ui/resource-teardown';
       post({
         id: message.id,
-        ...(known ? { result: {} } : { error: { code: -32601, message: 'Method not found' } }),
+        ...(known ? { result: {} } : { error: { code: NO_SUCH_METHOD, message: 'Method not found' } }),
       });
     } else if (Object.hasOwn(heard, message.method)) heard[message.method](message.params);
   });
