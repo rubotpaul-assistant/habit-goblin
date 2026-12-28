@@ -23,6 +23,36 @@ A reminder schedules a wall-clock occurrence. An integration must poll
 The connector itself sends no messages. A nonexistent spring-forward time has
 no occurrence. A repeated fall-back time has one, at its first occurrence.
 
+## Use your Adepthood habits
+
+If you keep habits in Adepthood, the same connector can show those instead. There
+is no second address and no second sign-in.
+
+1. In Adepthood, open Settings, Workshop account, and link the account you use here.
+2. In the same place, turn on Habit Goblin.
+3. Ask “Which habits are due today?” or “Show me my habit dashboard.”
+
+From then on the assistant reads your Adepthood habits, in the app's order, and a
+check-off lands in Adepthood and counts toward the streak there. Turn the switch off
+and your own Habit Goblin list is back, just as you left it.
+
+| Ask for | What happens |
+| --- | --- |
+| What's due today, the dashboard, its history | Answered from Adepthood |
+| Checking a habit off | Counts as the day's goal, once a day however often it is sent |
+| Logging an amount, such as five minutes | Added to the day, in the unit of the habit's goal |
+| Listing habits, or what was recorded in the last year | Answered from Adepthood |
+| Creating, editing, pausing, correcting or deleting | Done in the Adepthood app |
+| Reviews, reminders, rest days, skips, misses and notes | Done in the Adepthood app, or not kept there |
+| Exporting your data | Exports what Habit Goblin itself holds |
+
+The day is the Adepthood account's own, in its own time zone, wherever you are.
+Adepthood keeps the day of a record and not the time. A habit with a limit to stay
+under is never offered as something to check off, and the history leaves it out.
+
+When Adepthood can't be reached, the assistant says so. It doesn't show or change
+your other list in the meantime.
+
 ## Workshop deployment
 
 Deploy the root Dockerfile on Railway. Mount a persistent volume at `/data` and
@@ -39,3 +69,7 @@ in the verified account's directory.
 Cloudflare routes the connector at
 `https://geoffe-gallinger.com/workshop/habit-goblin/mcp` and its
 OAuth protected-resource metadata to the service. Railway probes `/healthz`.
+
+To serve linked people their Adepthood habits, set `ADEPTHOOD_ORIGIN`. The
+[operations runbook](operations.md#linked-adepthood-accounts) says how, and what is
+kept and logged.

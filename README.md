@@ -23,8 +23,11 @@ Follow the [Workshop connection guide](docs/workshop.md) to connect with a
 pilot invite. Try asking, “Create a ten-minute walk every Monday and Thursday.”
 You can edit its schedule, record a partial walk, and ask why it is due on a
 particular date. Ask to see your dashboard for a card with today's habits and
-which ones are done. The local HTTP service also provides interactive
-documentation at `/docs`. Use **Authorize** there with an issued owner token.
+which ones are done. If you keep habits in Adepthood, the same connector
+[can show those](docs/workshop.md#use-your-adepthood-habits).
+
+The local HTTP service also provides interactive documentation at `/docs`. Use
+**Authorize** there with an issued owner token.
 
 ## Try the scheduling rules
 
