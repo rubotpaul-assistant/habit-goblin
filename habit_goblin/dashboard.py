@@ -6,7 +6,6 @@ in Geoffe-Ga/geoffe-gallinger. Change it there, then copy it here.
 
 from __future__ import annotations
 
-from collections import Counter
 from importlib.resources import files
 from typing import TYPE_CHECKING, Any
 
@@ -48,12 +47,7 @@ def page_html() -> str:
 
 def default_timezone(service: HabitService, owner_id: str) -> str:
     """Return the zone most of the owner's reminders use, or UTC without any."""
-    zones = Counter(
-        reminder.timezone
-        for habit in service.list_habits(owner_id=owner_id)
-        for reminder in service.list_reminders(owner_id=owner_id, habit_id=habit.id)
-    )
-    return zones.most_common(1)[0][0] if zones else "UTC"
+    return service.default_timezone(owner_id=owner_id)
 
 
 def dashboard(evaluation: TodayEvaluation) -> dict[str, Any]:

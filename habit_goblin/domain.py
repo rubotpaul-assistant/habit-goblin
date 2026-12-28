@@ -432,3 +432,14 @@ class TodayEvaluation:
     local_date: date
     timezone: str
     habits: tuple[HabitDueEvaluation, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CompletionHistory:
+    """When one habit was completed, oldest first.
+
+    Each entry is a moment, or a plain date where only the day is known.
+    """
+
+    name: str
+    done: tuple[date, ...]
