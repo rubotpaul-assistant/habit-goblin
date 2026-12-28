@@ -6,6 +6,7 @@ import http.client
 import importlib.util
 import json
 import os
+import sys
 import tempfile
 import threading
 import unittest
@@ -14,6 +15,9 @@ from unittest.mock import MagicMock, patch
 
 GATEWAY = Path(__file__).resolve().parents[1] / "gateway.py"
 ACCOUNT_SERVICE = "CREEKMASONS_PRIVATE_ORIGIN"
+ADEPTHOOD = "ADEPTHOOD_ORIGIN"
+ADEPTHOOD_ORIGIN = "https://adepthood.example"
+NOTE = "header.claims-_1.signature"
 ENVIRONMENT = {
     "WORKSHOP_PRODUCT": "test",
     "WORKSHOP_COMMAND": "unused",
@@ -29,12 +33,14 @@ HEADERS = {
 }
 
 
-def load(account_service=None):
+def load(account_service=None, **variables):
     """Start gateway.py as a deployment with these variables would."""
     spec = importlib.util.spec_from_file_location("workshop_transport", GATEWAY)
     module = importlib.util.module_from_spec(spec)
     with patch.dict(os.environ, ENVIRONMENT):
         os.environ.pop(ACCOUNT_SERVICE, None)
+        os.environ.pop(ADEPTHOOD, None)
+        os.environ.update(variables)
         if account_service is not None:
             os.environ[ACCOUNT_SERVICE] = account_service
         spec.loader.exec_module(module)
@@ -123,6 +129,19 @@ class TransportTests(unittest.TestCase):
             self.assertEqual(invoke.call_count, 1)
             self.request("POST", gateway.PATH, {**request, "params": page})
             self.assertEqual(invoke.call_args.args[0]["params"], page)
+
+    def test_a_note_goes_from_the_account_service_to_the_tool_process(self):
+        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call"}
+        call["params"] = {"name": "read"}
+        for note in ((NOTE,), ()):
+            grant = ("account", {"test:read"}, *note)
+            with (
+                self.subTest(note=note),
+                patch.object(gateway, "authorize", return_value=grant),
+                patch.object(gateway, "invoke", return_value={}) as invoke,
+            ):
+                self.assertEqual(self.request("POST", gateway.PATH, call)[0], 200)
+                invoke.assert_called_once_with(call, "account", "2025-03-26", *note)
 
     def test_the_page_needs_the_read_scope(self):
         request = {"jsonrpc": "2.0", "id": 1, "method": "resources/list"}
@@ -245,3 +264,94 @@ class AccountServiceTests(unittest.TestCase):
     def test_refuses_to_start_with_a_port_that_cannot_exist(self):
         with self.assertRaises(ValueError):
             load("https://auth.example:99999")
+
+
+# A tool process that answers with the environment and command line it was given.
+REVEAL = """
+import json, os, sys
+for line in sys.stdin:
+    request = json.loads(line)
+    if "id" in request:
+        result = {"env": dict(os.environ), "argv": sys.argv}
+        print(json.dumps({"id": request["id"], "result": result}), flush=True)
+"""
+
+
+class AdepthoodNoteTests(unittest.TestCase):
+    """The signed note reaches one tool process and nothing else."""
+
+    def authorize(self, module, grant):
+        with patch.object(http.client, "HTTPConnection", answering(grant)):
+            return module.authorize("Bearer oat_token")
+
+    def test_the_note_is_returned_only_when_adepthood_is_configured(self):
+        grant = {**GRANT, "assertion": NOTE}
+        account = hashlib.sha256(b"account").hexdigest()
+        linked = load(ADEPTHOOD_ORIGIN=ADEPTHOOD_ORIGIN)
+        self.assertEqual(self.authorize(linked, grant), (account, {"test:read"}, NOTE))
+        self.assertEqual(self.authorize(linked, GRANT), (account, {"test:read"}))
+        self.assertEqual(self.authorize(load(), grant), (account, {"test:read"}))
+
+    def test_a_note_that_is_not_one_is_ignored(self):
+        linked = load(ADEPTHOOD_ORIGIN=ADEPTHOOD_ORIGIN)
+        for note in (
+            None,
+            "",
+            7,
+            ["a.b.c"],
+            "a.b",
+            "a.b.c.d",
+            "a.b.c\n",
+            "a.b.c\r\nX: 1",
+            "a.b.\u00e9",
+            "a.b." + "c" * 4096,
+        ):
+            with self.subTest(note=note):
+                grant = {**GRANT, "assertion": note}
+                self.assertEqual(len(self.authorize(linked, grant)), 2)
+
+    def test_refuses_to_start_unless_adepthood_is_an_https_origin(self):
+        for origin in (
+            "",
+            "adepthood.example",
+            "http://adepthood.example",
+            "http://adepthood.railway.internal",
+            "https://adepthood.example/",
+            "https://adepthood.example/api",
+            "https://adepthood.example?next=1",
+            "https://user:password@adepthood.example",
+            "https://adepthood.example\n",
+        ):
+            with self.subTest(origin=origin), self.assertRaises(RuntimeError):
+                load(ADEPTHOOD_ORIGIN=origin)
+        with self.assertRaises(ValueError):
+            load(ADEPTHOOD_ORIGIN="https://adepthood.example:99999")
+
+    def run_tool(self, module, method, data, *note):
+        message = {"jsonrpc": "2.0", "id": 1, "method": method}
+        with (
+            patch.object(module, "COMMAND", [sys.executable, "-c", REVEAL]),
+            patch.object(module, "DATA", data),
+        ):
+            return module.invoke(message, "account", "2025-06-18", *note)["result"]
+
+    def test_only_a_tool_call_gets_the_note_and_only_in_its_environment(self):
+        linked = load(ADEPTHOOD_ORIGIN=ADEPTHOOD_ORIGIN)
+        given = {"ADEPTHOOD_ORIGIN": ADEPTHOOD_ORIGIN, "WORKSHOP_ASSERTION": NOTE}
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder)
+            called = self.run_tool(linked, "tools/call", data, NOTE)
+            self.assertLessEqual(given.items(), called["env"].items())
+            self.assertNotIn(NOTE, " ".join(called["argv"]))
+            for method, note in (
+                ("tools/call", ()),
+                ("tools/list", (NOTE,)),
+                ("initialize", (NOTE,)),
+                ("resources/read", (NOTE,)),
+            ):
+                with self.subTest(method=method, note=note):
+                    env = self.run_tool(linked, method, data, *note)["env"]
+                    self.assertFalse(given.keys() & env.keys())
+            for path in data.rglob("*"):
+                if path.is_file():
+                    self.assertNotIn(NOTE.encode(), path.read_bytes())
