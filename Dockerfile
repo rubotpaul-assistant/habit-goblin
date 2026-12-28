@@ -1,4 +1,4 @@
-FROM python:3.12-slim-bookworm
+FROM python:3.15-slim-bookworm
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY habit_goblin ./habit_goblin
