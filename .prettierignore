@@ -7,3 +7,4 @@ coverage
 *.yml
 .github/
 scripts/
+habit_goblin/goblin-dashboard.html

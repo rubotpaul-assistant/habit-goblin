@@ -22,8 +22,9 @@ reminders, and reviews together in a service-owned SQLite database. See the
 Follow the [Workshop connection guide](docs/workshop.md) to connect with a
 pilot invite. Try asking, “Create a ten-minute walk every Monday and Thursday.”
 You can edit its schedule, record a partial walk, and ask why it is due on a
-particular date. The local HTTP service also provides interactive documentation
-at `/docs`. Use **Authorize** there with an issued owner token.
+particular date. Ask to see your dashboard for a card with today's habits and
+which ones are done. The local HTTP service also provides interactive
+documentation at `/docs`. Use **Authorize** there with an issued owner token.
 
 ## Try the scheduling rules
 
