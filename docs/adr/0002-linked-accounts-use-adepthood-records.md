@@ -49,12 +49,15 @@ already have is enough to know whose Adepthood habits to ask for.
 
 ## Consequences
 
-- With `ADEPTHOOD_ORIGIN` unset, or no note from the account service, nothing here
-  asks Adepthood, and everything works as it did.
+- With `ADEPTHOOD_ORIGIN` unset nothing here asks Adepthood, and everything works as
+  it did. With no note from the account service nothing asks either: a person whose
+  last answer came from Adepthood is told that it is unavailable, and everybody else
+  has their own list.
 - For a linked person each tool call is two or three requests to Adepthood, which
   have to fit in the gateway's 20 seconds. Asking stops after 15.
 - For somebody who never linked, a tool call takes one more short request. If
-  Adepthood is down, that costs them a few seconds and nothing else.
+  Adepthood is down, that costs them about three seconds, or six when
+  something is written, and nothing else.
 - Adepthood keeps the day of a record and not its time, so a record read back
   carries midday of that day, and `local_day` beside it.
 - A habit with a limit to stay under is never offered as something to check off,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -195,6 +194,46 @@ def test_an_outage_never_swaps_the_lists(
     assert not account.adepthood.posts
 
 
+def test_a_missing_note_never_swaps_the_lists(account: Account) -> None:
+    """The account service can fail to sign one. That says nothing about the person."""
+
+    def ask() -> CallToolResult:
+        server = LinkedHabitServer(name="test", version="0")
+        register_tools(server, account.own, lambda: OWNER, lambda: NOW)
+        server.follow(Link(None, account.marker, lambda: OWNER, lambda: NOW))
+        result = asyncio.run(server.call_tool(*TODAY))
+        assert isinstance(result, CallToolResult)
+        return result
+
+    data = ask().structured_content
+    assert data is not None
+    assert [item["habit"]["name"] for item in data["habits"]] == ["Read"]
+    account.names()
+    with pytest.raises(ToolError, match=r"^adepthood_unavailable: "):
+        ask()
+    assert account.marker.exists()
+
+
+def test_somebody_with_their_own_list_waits_less(account: Account) -> None:
+    waits: list[dict[str, float]] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        waits.append(request.extensions["timeout"])
+        raise httpx2.ConnectTimeout("no answer", request=request)
+
+    def client() -> AdepthoodClient:
+        return AdepthoodClient(open_http(ORIGIN, NOTE, httpx2.MockTransport(respond)))
+
+    assert account.names(client()) == ["Read"]
+    account.ask("habit_create", MANAGED_CALLS["habit_create"], client())
+    account.names()
+    with pytest.raises(ToolError):
+        account.names(client())
+    looking, *patient = [wait["connect"] + wait["read"] for wait in waits]
+    assert looking <= 3
+    assert patient == [6, 6]
+
+
 def test_an_answer_lost_after_the_check_is_not_reported_as_a_sure_no(
     account: Account,
 ) -> None:
@@ -307,14 +346,20 @@ def test_the_cards_own_steps_check_a_habit_off_once(account: Account) -> None:
 
     (item,) = account.call(*TODAY[:1], **TODAY[1])["habits"]
     assert is_done(item)
-    assert list(adepthood.units[12].values()) == [5.0]
+    assert list(adepthood.units[12].values()) == [10.0]
     card = account.call("habit_show_dashboard")
     assert card["main"] == {"value": "1 of 1", "label": "done today"}
     (series,) = account.call("habit_show_history")["series"]
     assert series["done"] == ["2026-12-19"]
 
 
-def _run(folder: Path, origin: str, tool: str, arguments: dict[str, Any]) -> Any:
+def _run(
+    folder: Path,
+    origin: str,
+    tool: str,
+    arguments: dict[str, Any],
+    note: str | None = NOTE,
+) -> Any:
     """Call one tool in a real tool process, started the way the gateway does."""
     parameters = StdioServerParameters(
         command=sys.executable,
@@ -324,7 +369,7 @@ def _run(folder: Path, origin: str, tool: str, arguments: dict[str, Any]) -> Any
             "WORKSHOP_DATA_DIR": str(folder),
             "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
             "ADEPTHOOD_ORIGIN": origin,
-            "WORKSHOP_ASSERTION": NOTE,
+            **({"WORKSHOP_ASSERTION": note} if note else {}),
         },
     )
 
@@ -399,27 +444,12 @@ def test_the_gateway_starts_a_tool_process_that_can_use_the_note(
 def test_a_tool_process_without_a_note_never_asks(tmp_path: Path) -> None:
     adepthood = FakeAdepthood()
     with adepthood.on_loopback() as origin:
-        parameters = StdioServerParameters(
-            command=sys.executable,
-            args=["-m", "habit_goblin.workshop"],
-            cwd=tmp_path,
-            env={
-                "WORKSHOP_DATA_DIR": str(tmp_path),
-                "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
-                "ADEPTHOOD_ORIGIN": origin,
-            },
-        )
+        own = _run(tmp_path, origin, *TODAY, note=None)
+        assert own.structured_content["habits"] == []
+        assert not (tmp_path / MARKER).exists()
+        (tmp_path / MARKER).touch()
+        missing = _run(tmp_path, origin, *TODAY, note=None)
 
-        async def call() -> CallToolResult:
-            async with (
-                stdio_client(parameters) as pipes,
-                ClientSession(*pipes) as client,
-            ):
-                await client.initialize()
-                return await client.call_tool(*TODAY)
-
-        answer = asyncio.run(call())
-
-    assert json.loads(answer.model_dump_json())["structured_content"]["habits"] == []
+    assert missing.is_error
+    assert missing.content[0].text.startswith("adepthood_unavailable: ")
     assert not adepthood.requests
-    assert not (tmp_path / MARKER).exists()

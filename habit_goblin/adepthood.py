@@ -29,6 +29,9 @@ _BUDGET = 15.0
 _CONNECT = 3.0
 _ANSWER = 5.0
 _CHECK = 3.0
+# Somebody who keeps their own list here shouldn't wait long for Adepthood to be down.
+_BRIEF_CONNECT = 1.0
+_BRIEF_CHECK = 2.0
 _FIRST_SERVER_ERROR = 500
 _REJECTED = "adepthood_rejected"
 _CODE_BY_STATUS = {403: "forbidden", 404: "not_found", 429: "rate_limited"}
@@ -171,9 +174,13 @@ class AdepthoodClient:
         self._monotonic = monotonic
         self._deadline = monotonic() + _BUDGET
 
-    def access(self) -> Access:
-        """Ask whether this account's habits may be used here."""
-        return self._get(Access, "/agents/habits/access", {}, _CHECK)
+    def access(self, *, briefly: bool = False) -> Access:
+        """Ask whether this account's habits may be used here.
+
+        ``briefly`` gives up sooner, for a person whose own list is the likely answer.
+        """
+        patience = (_BRIEF_CHECK, _BRIEF_CONNECT) if briefly else (_CHECK, _CONNECT)
+        return self._get(Access, "/agents/habits/access", {}, *patience)
 
     def today(self, on: date | None = None) -> Today:
         """Return the habits shown on the account's today, or on an earlier day."""
@@ -209,16 +216,17 @@ class AdepthoodClient:
         path: str,
         params: dict[str, str],
         patience: float = _ANSWER,
+        connect: float = _CONNECT,
     ) -> _AnswerT:
-        timeout = self._timeout(patience)
+        timeout = self._timeout(patience, connect)
         request = self._http.build_request("GET", path, params=params, timeout=timeout)
         return self._answer(shape, request)
 
-    def _timeout(self, patience: float) -> httpx2.Timeout:
+    def _timeout(self, patience: float, connect: float = _CONNECT) -> httpx2.Timeout:
         left = self._deadline - self._monotonic()
         if left <= 0:
             raise AdepthoodUnavailableError
-        return httpx2.Timeout(min(patience, left), connect=min(_CONNECT, left))
+        return httpx2.Timeout(min(patience, left), connect=min(connect, left))
 
     def _answer(self, shape: type[_AnswerT], request: httpx2.Request) -> _AnswerT:
         # Each error is raised outside an ``except`` block. A chained one would keep

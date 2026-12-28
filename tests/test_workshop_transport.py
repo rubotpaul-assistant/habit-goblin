@@ -343,8 +343,10 @@ class AdepthoodNoteTests(unittest.TestCase):
             called = self.run_tool(linked, "tools/call", data, NOTE)
             self.assertLessEqual(given.items(), called["env"].items())
             self.assertNotIn(NOTE, " ".join(called["argv"]))
+            bare = self.run_tool(linked, "tools/call", data)["env"]
+            self.assertEqual(bare["ADEPTHOOD_ORIGIN"], ADEPTHOOD_ORIGIN)
+            self.assertNotIn("WORKSHOP_ASSERTION", bare)
             for method, note in (
-                ("tools/call", ()),
                 ("tools/list", (NOTE,)),
                 ("initialize", (NOTE,)),
                 ("resources/read", (NOTE,)),

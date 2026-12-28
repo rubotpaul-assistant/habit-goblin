@@ -380,12 +380,12 @@ def _day_event(
 
 
 def _recorded(event: HabitEvent, receipt: Receipt) -> AdepthoodRecordedEvent:
-    """Return the event as Adepthood took it: a met goal is a completion."""
+    """Return the event as Adepthood took it: only a met goal is a completion."""
     return AdepthoodRecordedEvent(
         id=f"{event.habit_id}-{receipt.local_day}",
         owner_id=event.owner_id,
         habit_id=event.habit_id,
-        kind=_KINDS.get(receipt.status, event.kind),
+        kind=_KINDS.get(receipt.status, EventKind.PARTIAL),
         occurred_at=event.occurred_at,
         created_at=event.created_at,
         quantity=event.quantity,

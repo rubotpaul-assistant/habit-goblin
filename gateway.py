@@ -127,8 +127,10 @@ async def exchange(directory, message, version, note=None):
         if name in os.environ
     }
     env.update(HOME=str(directory), WORKSHOP_DATA_DIR=str(directory))
-    if note is not None and message["method"] == "tools/call":
-        env.update(ADEPTHOOD_ORIGIN=ADEPTHOOD, WORKSHOP_ASSERTION=note)
+    if ADEPTHOOD is not None and message["method"] == "tools/call":
+        # Without a note the process can still tell that one is missing.
+        env.update(ADEPTHOOD_ORIGIN=ADEPTHOOD)
+        env.update({} if note is None else {"WORKSHOP_ASSERTION": note})
     child = await asyncio.create_subprocess_exec(
         *COMMAND,
         cwd=directory,

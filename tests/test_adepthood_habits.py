@@ -302,7 +302,7 @@ def test_a_check_off_is_adepthoods_and_reads_back_as_done() -> None:
         "local_day": "2026-12-19",
         "status": "done",
         "streak": 4,
-        "day_units": 5.0,
+        "day_units": 10.0,
         "reason_code": "streak_incremented",
     }
     ((path, headers, body),) = adepthood.posts
@@ -459,7 +459,7 @@ def test_the_day_is_the_moment_in_the_accounts_zone(moment: str, day: str) -> No
     answer = _record(adepthood, occurred_at=moment)
 
     assert answer["local_day"] == day
-    assert adepthood.units[12] == {date.fromisoformat(day): 5.0}
+    assert adepthood.units[12] == {date.fromisoformat(day): 10.0}
 
 
 @pytest.mark.parametrize(
@@ -522,8 +522,8 @@ def test_a_retry_after_a_lost_answer_is_the_same_request_and_counts_once(
     first, second = adepthood.posts
     assert (first[0], first[2]) == (second[0], second[2])
     assert first[1]["idempotency-key"] == second[1]["idempotency-key"] == "card-1"
-    assert adepthood.units[12] == {date(2026, 12, 19): quantity or 5.0}
-    assert answer["day_units"] == (quantity or 5.0)
+    assert adepthood.units[12] == {date(2026, 12, 19): quantity or 10.0}
+    assert answer["day_units"] == (quantity or 10.0)
 
 
 def _look_up(adepthood: FakeAdepthood) -> httpx2.Response:
@@ -540,6 +540,28 @@ def test_a_habit_checked_off_in_the_app_meanwhile_is_not_logged_twice() -> None:
     answer = _record(adepthood)
 
     assert answer["day_units"] == 5.0
+
+
+def test_a_check_off_finishes_what_was_partly_logged_or_undone() -> None:
+    """Whatever the day held short of the goal, "done" ends it at the goal."""
+    for logged in (3.0, 0.0):
+        adepthood = FakeAdepthood()
+        adepthood.add(12, "Sit")
+        adepthood.log(12, logged)
+
+        answer = _record(adepthood)
+
+        assert answer["kind"] == "completion"
+        assert (answer["status"], answer["day_units"]) == ("done", 10.0)
+
+
+def test_an_amount_short_of_the_goal_is_never_called_a_completion() -> None:
+    adepthood = FakeAdepthood()
+    adepthood.add(12, "Sit")
+
+    answer = _record(adepthood, quantity=2.0)
+
+    assert (answer["kind"], answer["status"]) == ("partial", "partly")
 
 
 def test_the_card_draws_an_adepthood_list() -> None:

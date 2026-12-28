@@ -39,8 +39,8 @@ def main() -> None:
             return data_dir.name
 
         register_tools(server, HabitService(repository), owner)
-        if note and origin:
-            client = AdepthoodClient(open_http(origin, note))
+        if origin:
+            client = AdepthoodClient(open_http(origin, note)) if note else None
             server.follow(Link(client, data_dir / MARKER, owner))
         server.run(transport="stdio")
 

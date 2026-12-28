@@ -228,7 +228,8 @@ class FakeAdepthood:
             raise RefusedError(400, "amount_required")
         if units is None:
             already = self.units[number].get(day, 0.0)
-            units = max(0.0, self._lowest(number) - already)
+            done = self._status(number, day) == "done"
+            units = 0.0 if done else self._target(number) - already
         self.log(number, units, day)
         self.sent[key] = (number, body)
         self.receipts[key] = {
@@ -247,6 +248,11 @@ class FakeAdepthood:
     def _lowest(self, number: int) -> float:
         goals = self.habits[number]["goals"]
         return min((item["target"] for item in goals), default=1.0)
+
+    def _target(self, number: int) -> float:
+        goals = self.habits[number]["goals"]
+        clear = (item["target"] for item in goals if item["tier"] == "clear")
+        return max(next(clear, 0.0), self._lowest(number))
 
     def _week(self, number: int, day: date) -> float:
         monday = day - timedelta(days=day.weekday())

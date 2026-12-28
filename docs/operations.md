@@ -177,8 +177,10 @@ means that it is off there. Neither reads anybody's habits.
 ### What is kept and what is logged
 
 - The note names one person, for one minute, for habits only. The gateway puts it in
-  the environment of one tool process, for a tool call only, and the process removes it
-  before doing anything else. It is never on a command line, on disk or in a log.
+  the environment of one tool process, for a tool call only, and the process takes it out
+  of what it can pass on before doing anything else. For that minute another process of
+  the same user in the container could still read it. It is never on a command line, on
+  disk or in a log.
 - For a person served from Adepthood, one empty file, `.uses-adepthood`, is kept in
   their account directory. It says that Adepthood answered last time. No habit, date,
   amount or Adepthood id is kept.
@@ -188,7 +190,7 @@ means that it is off there. Neither reads anybody's habits.
 ### When something is off
 
 - **`adepthood_unavailable`**: Adepthood didn't answer, gave a 5xx, or refused the note
-  itself with a 401. If it lasts, compare the signing keys, issuer and clocks of the
+  itself with a 401, or the account service sent no note. If it lasts, compare the signing keys, issuer and clocks of the
   account service and Adepthood. Only people whose last answer came from Adepthood see
   it. Everybody else falls back to their own list.
 - **`managed_in_adepthood`**: not a fault. The person asked for something that is done
