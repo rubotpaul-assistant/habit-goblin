@@ -81,6 +81,27 @@ button {
 .name span {
   display: block;
 }
+/* The way down to the history, across from the name. */
+.toward {
+  position: absolute;
+  z-index: 2;
+  top: calc(16px + env(safe-area-inset-top, 0px) + var(--inset-top, 0px));
+  left: max(16px, calc(50% - 202px));
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 44px;
+  padding: 4px 14px;
+  border: 3px solid currentColor;
+  border-radius: 999px;
+  color: inherit;
+  background: var(--sky);
+  font-size: 17px;
+  font-weight: 700;
+}
+.toward:focus-visible {
+  outline-color: var(--top);
+}
 /* The hill: everything in .hill sits on the full stage color. */
 .hill {
   position: relative;
@@ -113,6 +134,7 @@ button {
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 .pill {
@@ -299,6 +321,16 @@ button {
   font-size: 25px;
   line-height: 1.1;
 }
+.past h2:focus-visible {
+  outline-offset: 6px;
+  border-radius: 4px;
+}
+.past .lead {
+  margin: 0 auto 14px;
+  max-width: 360px;
+  font-size: 18px;
+  line-height: 1.25;
+}
 .past h3 {
   margin: 18px 0 8px;
   font-size: 17px;
@@ -313,7 +345,7 @@ button {
 .past .panel svg {
   max-width: 100%;
 }
-.past .panel :is(.strip, .cal li, .nerves li) > svg {
+.past .panel :is(.strip, .cal li) > svg {
   height: auto;
 }
 .page .past .minis li > svg {
@@ -460,33 +492,6 @@ button {
   font-weight: 700;
   white-space: nowrap;
 }
-.page .nerves li {
-  gap: 10px;
-}
-.nerves b {
-  width: 66px;
-}
-.nerves li > svg {
-  flex: 1;
-  min-width: 0;
-}
-.nerves li > span:last-child {
-  text-align: right;
-  white-space: nowrap;
-}
-.months button {
-  width: 100%;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  color: inherit;
-  background: none;
-}
-.months button[aria-pressed='true'] b {
-  text-decoration: underline;
-  text-decoration-thickness: 3px;
-  text-underline-offset: 4px;
-}
 .steps {
   display: flex;
   align-items: center;
@@ -521,30 +526,6 @@ button {
 .steps button:disabled {
   opacity: 0.3;
 }
-.cal ol {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
-  margin: 6px 0;
-  padding: 0;
-  list-style: none;
-  text-align: center;
-}
-.panel.cal li {
-  display: block;
-  min-height: 0;
-  border: 0;
-  position: relative;
-}
-.cal li:first-child {
-  grid-column-start: var(--first);
-}
-.cal li > svg {
-  width: 100%;
-}
-.cal small {
-  margin-top: -2px;
-}
 .page .moods {
   padding-top: calc(76px + env(safe-area-inset-top, 0px) + var(--inset-top, 0px));
 }
@@ -562,63 +543,6 @@ button {
   width: 100%;
   height: auto;
 }
-.ring {
-  margin: 14px 0;
-}
-.ring svg {
-  width: 216px;
-  margin: 0 auto;
-}
-.ring p {
-  margin: 2px 0 0;
-  font-size: 17px;
-}
-.page .pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  text-align: center;
-}
-.pair p {
-  margin: 6px 0;
-  font-size: 21px;
-}
-.page .cols {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-  padding: 12px 16px;
-}
-.cols p {
-  display: flex;
-  gap: 6px;
-  justify-content: space-between;
-  margin: 6px 0 0;
-  font-size: 16px;
-  overflow-wrap: anywhere;
-}
-.panel.panel .bars li {
-  display: grid;
-  grid-template-columns: 118px 1fr 34px;
-  min-height: 38px;
-  padding: 3px 0;
-  border: 0;
-  font-size: 15px;
-  line-height: 1.1;
-}
-.bars i {
-  display: block;
-  height: 14px;
-}
-.bars u {
-  display: block;
-  height: 100%;
-  border-radius: 0 5px 5px 0;
-  background: #2468a8;
-}
-.bars b {
-  text-align: right;
-}
-
 /* ---------- the card in a chat ---------- */
 .card {
   border-radius: 22px;
@@ -720,6 +644,595 @@ button {
   color: #1f1c17;
   background: #fbf8f0;
   font-size: 16px;
+}
+/* ---------- shared by every history ---------- */
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin: 8px 0 4px;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+.panel .week li {
+  display: block;
+  min-height: 0;
+  border: 0;
+  font-size: 14px;
+  line-height: 1.2;
+}
+.week svg {
+  width: 100%;
+  height: auto;
+}
+.week b {
+  display: block;
+}
+/* Wide things scroll sideways on their own, so the page never does. */
+.over {
+  position: relative;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  /* Thin and see-through, for the browsers that always show one. */
+  scrollbar-width: thin;
+  scrollbar-color: #857a63 transparent;
+}
+.past table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.2;
+}
+.past caption {
+  padding: 10px 0 6px;
+  font-size: 16px;
+  font-weight: 700;
+  text-align: left;
+}
+.past :is(th, td) {
+  padding: 8px 10px 8px 0;
+  border-bottom: 2px solid #ece5d5;
+  font-weight: 600;
+  text-align: left;
+  vertical-align: top;
+}
+.past td {
+  white-space: nowrap;
+}
+.past .grid :is(th, td) {
+  padding: 1px;
+  border: 0;
+  text-align: center;
+  vertical-align: middle;
+}
+.past .grid tbody th {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  min-width: 78px;
+  padding-right: 6px;
+  background: #fbf8f0;
+  font-size: 13px;
+  line-height: 1.05;
+}
+.grid tbody th svg {
+  margin: 0 auto;
+}
+.grid td svg {
+  width: 40px;
+  height: 40px;
+  margin: 0 auto;
+}
+.grid .picked {
+  background: #ece5d5;
+}
+.grid thead button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px 12px 0 0;
+  color: #1f1c17;
+  background: none;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.05;
+}
+.grid thead button[aria-pressed='true'] {
+  background: #ece5d5;
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 3px;
+}
+/* ---------- Macro's own ---------- */
+/* Which nutrient the week shows. */
+.macro-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(52px, 1fr));
+  gap: 4px;
+  margin: 6px 0 10px;
+}
+.macro-picks button {
+  min-width: 44px;
+  min-height: 68px;
+  padding: 5px 2px 6px;
+  border: 0;
+  border-radius: 16px;
+  color: #1f1c17;
+  background: none;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.macro-picks svg {
+  margin: 0 auto 2px;
+}
+.macro-picks button[aria-pressed='true'] {
+  background: #ece5d5;
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 3px;
+}
+.macro-picks :focus-visible {
+  outline-offset: 0;
+}
+.past .macro-energy svg {
+  width: 100%;
+  height: auto;
+}
+.page .macro-energy {
+  padding-top: 14px;
+}
+/* ---------- Iron ---------- */
+/* The row runs to the screen's edges, so the next bubble peeks in. */
+[data-goblin='iron'] .past .iron-row {
+  margin: 0 -16px;
+  padding: 4px 16px;
+}
+[data-goblin='iron'] .past .iron-row:focus-visible {
+  outline-offset: -3px;
+}
+[data-goblin='iron'] .past .iron-tops {
+  display: flex;
+  gap: 8px;
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  justify-content: center;
+}
+[data-goblin='iron'] .past .iron-tops li {
+  flex: none;
+  width: 94px;
+}
+[data-goblin='iron'] .past .iron-far li {
+  display: block;
+  padding: 8px 0;
+}
+[data-goblin='iron'] .past .iron-far b {
+  display: block;
+  margin-bottom: 4px;
+  line-height: 1.15;
+}
+[data-goblin='iron'] .past .iron-far svg,
+[data-goblin='iron'] .past .iron-weeks svg {
+  width: 100%;
+  height: auto;
+}
+[data-goblin='iron'] .past .iron-weeks {
+  padding-top: 12px;
+}
+.cal ol,
+.habit-heads {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+.habit-heads {
+  margin-bottom: 0;
+  font-size: 14px;
+}
+.panel.cal li {
+  display: block;
+  min-height: 0;
+  border: 0;
+  position: relative;
+}
+.cal li:first-child {
+  grid-column-start: var(--first);
+}
+.cal li > svg {
+  width: 100%;
+}
+.cal small {
+  margin-top: -2px;
+}
+[data-goblin='habit'] .past .lead {
+  overflow-wrap: anywhere;
+}
+/* The bubbles need the room more than the margins do. */
+.page .past .habit-rows {
+  padding: 10px 10px 8px;
+}
+.habit-rows .cap {
+  margin-bottom: 4px;
+}
+/* A name with no spaces wraps in the table instead of stretching it. */
+[data-goblin='habit'] .numbers th {
+  min-width: 64px;
+  max-width: 150px;
+  overflow-wrap: anywhere;
+}
+/* ---------- Mood's twelve weeks ---------- */
+/* Counting from the right makes the newest weeks the ones in view, with no script. */
+.mood-weeks .over {
+  direction: rtl;
+  padding-bottom: 6px;
+}
+.mood-weeks .grid {
+  direction: ltr;
+}
+.past .mood-weeks .grid tbody tr {
+  height: 46px;
+}
+.past .mood-weeks .grid tbody th {
+  z-index: 3;
+  width: 78px;
+  max-width: 78px;
+}
+.mood-weeks tbody th > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mood-weeks thead th {
+  position: relative;
+  width: 46px;
+}
+/* The empty corner covers the weeks that slide under it, as the faces do. */
+.mood-weeks thead td {
+  position: sticky;
+  z-index: 3;
+  left: 0;
+  background: #fbf8f0;
+}
+/* The month over the day, so a week is no wider than its bubbles. */
+.past .mood-weeks thead button {
+  width: 44px;
+  background: none;
+  white-space: normal;
+  word-spacing: 44px;
+}
+.mood-weeks thead button:focus-visible {
+  outline-offset: -4px;
+}
+/* A week is pressed anywhere on its column, and the picked one wears the ring. */
+.mood-weeks thead button::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: calc(100% + var(--rows) * 46px);
+  border-radius: 14px;
+}
+.past .mood-weeks thead button[aria-pressed='true'] {
+  text-decoration: none;
+}
+.mood-weeks thead button[aria-pressed='true']::after {
+  border: 3px solid #1f1c17;
+}
+/* The picked week stops beside the faces instead of scrolling out of sight. */
+.past .mood-weeks .grid .picked,
+.mood-weeks thead th:has([aria-pressed='true']) {
+  position: sticky;
+  z-index: 1;
+  left: 78px;
+  background: #ece5d5;
+}
+.mood-weeks thead th:has([aria-pressed='true']) {
+  z-index: 2;
+  border-radius: 14px 14px 0 0;
+}
+.mood-weeks tbody tr:last-child .picked {
+  border-radius: 0 0 14px 14px;
+}
+.mood-week {
+  margin: 10px 0 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.past .mood-bars svg {
+  width: 100%;
+  height: auto;
+}
+.mood-words {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 8px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+.panel .mood-words li {
+  display: block;
+  position: relative;
+  min-height: 0;
+  border: 0;
+  font-size: 16px;
+  line-height: 1.15;
+}
+.mood-words svg {
+  width: 100%;
+  height: auto;
+}
+.mood-words b {
+  display: block;
+}
+.page .gumption-chart {
+  padding-block: 12px 8px;
+}
+.gumption-chart > svg {
+  width: 100%;
+  height: auto;
+}
+/* What the pictures stand for, over the drawing that uses them. */
+.gumption-chart .key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-bottom: 6px;
+}
+.gumption-chart .key li {
+  gap: 5px;
+  min-height: 28px;
+  border: 0;
+  font-size: 15px;
+}
+/* The name takes the drawing's left edge, 72 of its 296, so both scales line up. */
+.gumption-average li {
+  gap: 0;
+}
+.gumption-average .who {
+  flex: none;
+  width: 24.324%;
+  padding: 6px 0;
+  font-size: 15px;
+  line-height: 1.1;
+}
+.gumption-average li > svg {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+}
+/* The path of months: the buttons sit in a grid over the line that joins them. */
+.freedom-path {
+  position: relative;
+  margin: 8px 0 6px;
+}
+.freedom-path ol {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-goblin='freedom'] .past .freedom-path li {
+  display: block;
+  min-height: 0;
+  border: 0;
+}
+.freedom-path svg {
+  width: 100%;
+  height: auto;
+}
+.freedom-path .trail {
+  position: absolute;
+  inset: 0;
+}
+.freedom-path li > :is(button, svg) {
+  position: relative;
+}
+.freedom-path button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  color: inherit;
+  background: none;
+}
+.freedom-path :focus-visible {
+  outline-offset: -2px;
+}
+/* What has no place on the path: before it began, or with no date. */
+.freedom-other {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+  margin: 12px 0 14px;
+}
+.freedom-other button {
+  min-height: 44px;
+  padding: 4px 16px;
+  border: 2.5px solid #1f1c17;
+  border-radius: 999px;
+  color: #1f1c17;
+  background: #fbf8f0;
+  font-size: 15px;
+}
+.freedom-other b {
+  margin-left: 8px;
+  font-size: 18px;
+}
+/* Ringed like a month on the path. */
+.freedom-other button[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 3px #fbf8f0,
+    0 0 0 6px #1f1c17;
+}
+.freedom-other :focus-visible {
+  outline-offset: 8px;
+}
+.freedom-climb svg {
+  width: 100%;
+  height: auto;
+}
+/* A line of months, with tags above it and below it. */
+.page .shoppin-chart {
+  padding: 10px 8px 6px;
+}
+.shoppin-part + .shoppin-part {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 2px solid #ece5d5;
+}
+.shoppin-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.shoppin-side,
+.shoppin-when {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+  padding: 2px 8px;
+  font-size: 15px;
+}
+.shoppin-when {
+  color: #5a5448;
+}
+.panel .shoppin-line {
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 56px));
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.panel .shoppin-month {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+}
+.shoppin-month button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  color: inherit;
+  background: none;
+}
+.shoppin-month button[aria-pressed='true'] {
+  background: #ece5d5;
+}
+.shoppin-month button:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline-offset: 0;
+}
+.shoppin-month svg {
+  width: 100%;
+  height: auto;
+}
+.shoppin-chart .fine {
+  padding: 0 8px;
+}
+.past .shoppin-note {
+  font-size: 15px;
+}
+/* The two counts, as big bubbles. */
+.page .past .shoppin-whole svg {
+  width: 140px;
+}
+.page .past .shoppin-whole b {
+  font-size: 25px;
+}
+.page .past .shoppin-whole span {
+  font-size: 17px;
+}
+/* The names stay put while the wave slides past them. */
+.wavelength-wave > div {
+  display: flex;
+}
+.wavelength-wave > div > svg {
+  flex: none;
+}
+/* Right to left puts the newest day in view first. The drawing itself still reads left to right. */
+.wavelength-wave .over {
+  flex: 1;
+  min-width: 0;
+  direction: rtl;
+}
+.past .wavelength-wave .over > svg {
+  max-width: none;
+  direction: ltr;
+}
+[data-goblin='wavelength'] .past .ring {
+  margin: 8px 0 14px;
+}
+[data-goblin='wavelength'] .past .ring svg {
+  width: 184px;
+  margin: 0 auto;
+}
+[data-goblin='wavelength'] .past .ring p {
+  margin: 2px 0 0;
+  font-size: 17px;
+}
+[data-goblin='wavelength'] .past .cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  padding: 12px 16px;
+}
+[data-goblin='wavelength'] .past .cols p {
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+  margin: 6px 0 0;
+  font-size: 16px;
+  line-height: 1.15;
+}
+[data-goblin='wavelength'] .past .cols span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-goblin='wavelength'] .past .bars li {
+  display: grid;
+  grid-template-columns: 118px 1fr 34px;
+  min-height: 38px;
+  padding: 3px 0;
+  border: 0;
+  font-size: 15px;
+  line-height: 1.1;
+}
+[data-goblin='wavelength'] .past .bars i {
+  display: block;
+  height: 14px;
+}
+[data-goblin='wavelength'] .past .bars u {
+  display: block;
+  height: 100%;
+  border-radius: 0 5px 5px 0;
+  background: #2468a8;
+}
+[data-goblin='wavelength'] .past .bars b {
+  text-align: right;
 }
 </style>
 </head>
@@ -1121,7 +1634,7 @@ function primaryBubble(item, x, y, r, { shades = 6 } = {}) {
     .map(
       (s) =>
         `<circle cx="${n1(s.x)}" cy="${n1(s.y)}" r="${n1(s.r)}" fill="#fff" stroke="${K}" stroke-width="${n1(Math.max(1.4, r * 0.035))}"/>` +
-        // Too small to read: the count shows once the feeling is opened.
+        // Too small to read. The label has every count.
         (s.r < 8 ? '' : text(s.x, s.y + s.r * 0.36, s.r * 1.05, count(s.count))),
     )
     .join('');
@@ -1190,6 +1703,8 @@ const nameTag = (goblin) => {
   const [first, second] = GOBLINS[goblin].name.split(' ');
   return `<h1 class="name"><span>${first}</span> <span>${second}</span></h1>`;
 };
+/** On the first screen of every page with a history, and it moves down to it. */
+const historyButton = `<button class="toward" data-history>History <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5.500L8 10.500L13 5.500" fill="none" stroke="currentColor" stroke-width="2.800" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
 
 /** Sets the goblin's colors on the page and fills it. */
 function fill(root, goblin, { mode, night }, html) {
@@ -1242,20 +1757,22 @@ function draw(root, data, options) {
         `<div class="hill"><div class="in">${small}${goblin === 'freedom' ? panel(openItems(data, true) + doneItems(data, true)) : ''}${button || second ? `<div class="do">${button}${second}</div>${toldLine('act')}${toldLine('more')}` : ''}</div></div>`
       );
     }
+    const [toward, section] = past ? [historyButton, `<p class="hidden" role="status" data-aloud></p><section class="past" data-past></section>`] : ['', ''];
     // Mood's circles are its history too, so they take the whole sky.
-    if (moods)
-      return `${nameTag(goblin)}<div class="sky moods" data-past></div><div class="hill"><div class="in">${data.empty ? line : ''}${both.join('')}</div></div>`;
-    return (
-      `${nameTag(goblin)}<div class="sky">${hero(goblin, colors, main)}</div>` +
-      `<div class="hill"><div class="in">${small}${nextAsk(data) || line}${panel(openItems(data, false) + (past ? '' : doneItems(data, false)))}${both[0]}` +
-      `${past ? '<section class="past" data-past></section>' : ''}${both[1]}</div></div>`
-    );
+    const sky = moods
+      ? '<div class="sky moods" data-sky></div>'
+      : `<div class="sky">${hero(goblin, colors, main)}</div>`;
+    const now = moods
+      ? data.empty
+        ? line
+        : ''
+      : `${small}${nextAsk(data) || line}${panel(openItems(data, false) + (past ? '' : doneItems(data, false)))}`;
+    return `${toward}${nameTag(goblin)}${sky}<div class="hill"><div class="in">${now}${both[0]}${section}${both[1]}</div></div>`;
   });
   const [tellAct, tellMore] = [teller(root, 'act'), teller(root, 'more')];
   root.querySelector('[data-act]')?.addEventListener('click', () => act(String(data.action.say), tellAct));
   root.querySelector('[data-more]')?.addEventListener('click', () => open(tellMore));
-  const place = root.querySelector('[data-past]');
-  if (place) drawPast(place, past, data, palette(goblin, options.night));
+  if (!card) drawPast(root, past, data, palette(goblin, options.night));
 }
 
 /** Where a button's answer goes. It is there from the start, so screen readers hear it fill. */
@@ -1288,33 +1805,30 @@ function door(root, goblin, options) {
   });
   root.querySelector('[data-act]')?.addEventListener('click', () => press());
 }
-// The history under today's screen. The page asks for it once the dashboard is
-// drawn, so a year of numbers never travels with a card. Nothing here says a day
-// was missed: a gap is only a day with nothing written down.
+// What every goblin's history shares: days, small parts, and the numbers as a
+// table. Nothing here says a day was missed: a gap is only a day with nothing
+// written down.
 
-/** Each goblin's read-only history tool. Wavelength joins when its journal is ready. */
-const HISTORY = {
-  macro: 'macro_show_history',
-  iron: 'iron_goblin_show_history',
-  habit: 'habit_show_history',
-  mood: 'mood_show_history',
-  gumption: 'gumption_show_history',
-  freedom: 'freedom_show_history',
-  shoppin: 'shoppin_show_history',
-};
-const TITLES = {
-  macro: 'Day by day',
-  iron: 'Lift by lift',
-  habit: 'Your days',
-  gumption: 'Asks you’ve made',
-  freedom: 'Completed',
-  shoppin: 'Decided',
-  wavelength: 'Your wavelength',
-};
+/**
+ * One entry for each goblin, added by its own file in this folder:
+ * tool   its read-only history tool, left out while it has none
+ * kind   the kind of history it can draw
+ * title  the words over the history
+ * start  the state it opens with, from the history
+ * draw   (h, state, { colors, data }) => { lead, body, numbers, sky }
+ *        lead: one plain sentence worked out from the numbers
+ *        numbers: [{ title, head: [...], rows: [[...]] }] for the table
+ *        sky: Mood's circles, which take the place of the big bubble
+ * lines  (h, state) => readLines(...), when it has strips and a slider
+ *
+ * A button with data-set="week" data-to="3" sets state.week to 3 and redraws.
+ */
+const PARTS = {};
 
 /* ---------- days, words and small parts ---------- */
 const DAY = 86400000;
 const SPAN = { month: 30, quarter: 91, year: 365 };
+/** The stretches a person can pick. */
 const RANGES = [
   ['month', 'Month'],
   ['quarter', '3 months'],
@@ -1359,17 +1873,22 @@ const eyeMark = (open) =>
   `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12C6 5 18 5 22 12C18 19 6 19 2 12Z" fill="${open ? '#fff' : 'none'}" stroke="${K}" stroke-width="2.4"/>${open ? `<circle cx="12" cy="12" r="3.4" fill="${K}"/>` : `<path d="M4 20L20 4" stroke="${K}" stroke-width="2.4" stroke-linecap="round"/>`}</svg>`;
 const rangePicker = (now) =>
   `<div class="seg" role="group" aria-label="How far back">${RANGES.map(([id, name]) => `<button data-range="${id}" aria-pressed="${id === now}">${name}</button>`).join('')}</div>`;
+/** What a tracked thing is remembered by: its name, and a number for a second one with that name. */
+const keyOf = (series, i) => {
+  const twins = series.slice(0, i).filter((other) => other.name === series[i].name).length;
+  return twins ? `${series[i].name} ${twins + 1}` : series[i].name;
+};
 /** One show-or-hide button for each thing that is tracked. */
 const chips = (series, hidden, tint) =>
   `<div class="chips" role="group" aria-label="Show or hide">${series
     .map((item, i) => {
-      const open = !hidden.includes(item.name);
+      const open = !hidden.includes(keyOf(series, i));
       const key = tint ? `<i style="background:${tint(i)}"></i>` : '';
       return `<button class="chip" data-toggle="${i}" aria-pressed="${open}">${badge(known(item.glyph), 34)}<span>${esc(item.name)}${key}</span>${eyeMark(open)}</button>`;
     })
     .join('')}</div>`;
 const stepper = (title, words, back, last) =>
-  `<div class="steps"><button data-step="1" aria-label="Earlier" ${back >= last ? 'disabled' : ''}>‹</button><p role="status"><b>${esc(title)}</b><span>${esc(words)}</span></p><button data-step="-1" aria-label="Later" ${back > 0 ? '' : 'disabled'}>›</button></div>`;
+  `<div class="steps"><button data-step="1" aria-label="Earlier" ${back >= last ? 'disabled' : ''}>‹</button><p><b>${esc(title)}</b><span>${esc(words)}</span></p><button data-step="-1" aria-label="Later" ${back > 0 ? '' : 'disabled'}>›</button></div>`;
 const fine = (words) => `<p class="fine">${words}</p>`;
 const NOTHING = '<p class="note">Nothing here yet. It fills in as you go.</p>';
 
@@ -1384,6 +1903,15 @@ function byMonth(items) {
   return [...months]
     .sort(([a], [b]) => b - a)
     .map(([key, kept]) => ({ name: key < 0 ? 'No date kept' : monthName(key), key, items: kept }));
+}
+/**
+ * The first month the list holds whole. A tool sends its newest 200, so the month
+ * they stop in would look emptier than it was.
+ */
+function wholeFrom(h, items) {
+  const days = items.map((item) => dayOf(item.at));
+  if (count(h.total) <= items.length || !days.every(Number.isFinite)) return 0;
+  return Math.min(monthKey(today()), monthKey(Math.min(...days)) + 1);
 }
 /** The newest month open, then a closed drawer for each older one. */
 const monthLists = (months, row) =>
@@ -1402,10 +1930,70 @@ const moreThan = (h, shown) => {
   return rest > 0 ? `<p class="note">${rest} more, older or with no date, aren’t shown.</p>` : '';
 };
 
-/* ---------- line graphs: a strip for each line, one slider for all ---------- */
+/** The history's words when there is nothing to draw. */
+const nothing = () => ({ lead: '', body: NOTHING, numbers: [] });
 /** Checked for contrast on the cream panel. A picture and a name tell lines apart, never the color. */
 const LINES = ['#2468a8', '#c4501e', '#1f7f5a', '#8f3f9f', '#a07408'];
 const lineTint = (i) => LINES[i % LINES.length];
+/** Quiet words on the cream panel, inside a drawing. */
+const SOFT = '#5a5448';
+/** The small dot for a time with nothing written down: 4 to 1 on the cream panel. */
+const QUIET = '#857a63';
+
+/* ---------- bubbles ---------- */
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+/** 0 for Monday to 6 for Sunday. */
+const weekday = (day) => (new Date(day).getUTCDay() + 6) % 7;
+/** A bubble's radius: its area, not its width, follows the number. */
+const radius = (value, top, most, least = 0) => (top > 0 ? Math.max(least, Math.sqrt(value / top) * most) : 0);
+/**
+ * One round cell, 44 wide: a small quiet dot for nothing, and otherwise a bubble
+ * with its number, inside when it fits and under it when it doesn't.
+ */
+const bubble = (value, top, { fill = '#8cbf4f', say = count(value) } = {}) => {
+  const r = value > 0 ? radius(value, top, 19, 8) : 3;
+  return svg(
+    '0 0 44 44',
+    '',
+      `<circle cx="22" cy="22" r="${n1(r)}" fill="${value > 0 ? fill : QUIET}" ${value > 0 ? `stroke="${K}" stroke-width="2.500"` : ''}/>` +
+      (value > 0 ? text(22, 27, 14, say) : ''),
+  );
+};
+/**
+ * Rows of bubbles over time, oldest on the left: rows are { name, art, cells: [numbers] }
+ * and columns { name, short }. With `set`, each column's heading is a button that picks it.
+ */
+function bubbleGrid(rows, columns, { fill, picked, set } = {}) {
+  const top = Math.max(...rows.flatMap((r) => r.cells), 1);
+  const head = columns
+    .map((c, i) =>
+      set
+        ? `<th scope="col"><button data-set="${set}" data-to="${c.to ?? i}" aria-pressed="${i === picked}" aria-label="${esc(c.name)}">${esc(c.short)}</button></th>`
+        : `<th scope="col"><span aria-hidden="true">${esc(c.short)}</span><span class="hidden">${esc(c.name)}</span></th>`,
+    )
+    .join('');
+  const line = (r) =>
+    `<tr><th scope="row">${r.art}<span>${esc(r.name)}</span></th>${r.cells.map((n, i) => `<td class="${i === picked ? 'picked' : ''}">${bubble(n, top, { fill: r.fill ?? fill })}<span class="hidden">${count(n)}</span></td>`).join('')}</tr>`;
+  return `<div class="over" role="region" tabindex="0" aria-label="Weeks, scrolls sideways"><table class="grid"><thead><tr><td></td>${head}</tr></thead><tbody>${rows.map(line).join('')}</tbody></table></div>`;
+}
+
+/* ---------- the numbers as a table ---------- */
+/** Every chart's numbers, for anyone who would rather read them. */
+const numbersOf = (tables) =>
+  tables.length
+    ? `<div class="panel numbers"><details data-numbers><summary>See the numbers</summary>${tables
+        .map(
+          ({ title, head, rows: lines }) =>
+            `<div class="over" role="region" tabindex="0" aria-label="${esc(title)}"><table><caption>${esc(title)}</caption><thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${lines
+              .map(
+                ([first, ...rest]) =>
+                  `<tr><th scope="row">${esc(first)}</th>${rest.map((v) => `<td>${esc(v ?? '–')}</td>`).join('')}</tr>`,
+              )
+              .join('')}</tbody></table></div>`,
+        )
+        .join('')}</details></div>`
+    : '';
+// Line graphs: a strip for each line, on its own scale, and one slider for all.
 const PLOT = { width: 326, height: 74, left: 10, right: 280, top: 12, bottom: 62 };
 
 const pointsOf = (series) => list(series.points).filter(Array.isArray);
@@ -1423,6 +2011,11 @@ function groupOf(day, by, from, end) {
   }
   return { key: day / DAY, at: day, name: dayName(day) };
 }
+/** The days that are over, or today alone when it is all there is: half a day would pull an average down. */
+const settled = (days, end) => {
+  const over = days.filter(([day]) => day < end);
+  return over.length ? over : days;
+};
 /** Food adds up, so its longer ranges are daily averages. A lift keeps its heaviest set. */
 function dots(series, range, best, end) {
   const from = end - (SPAN[range] - 1) * DAY;
@@ -1432,14 +2025,18 @@ function dots(series, range, best, end) {
     const day = dayOf(date);
     if (!Number.isFinite(value) || !(day >= from && day <= end)) continue;
     const group = groupOf(day, by, from, end);
-    groups.set(group.key, { ...group, values: [...(groups.get(group.key)?.values ?? []), value] });
+    if (!best && by === 'day' && day === end) group.name += ', so far';
+    groups.set(group.key, { ...group, days: [...(groups.get(group.key)?.days ?? []), [day, value]] });
   }
   return [...groups.values()]
     .sort((a, b) => a.key - b.key)
-    .map(({ values, ...group }) => ({
-      ...group,
-      value: best ? Math.max(...values) : values.reduce((sum, v) => sum + v, 0) / values.length,
-    }));
+    .map(({ days, ...group }) => {
+      const values = (best ? days : settled(days, end)).map(([, value]) => value);
+      return {
+        ...group,
+        value: best ? Math.max(...values) : values.reduce((sum, v) => sum + v, 0) / values.length,
+      };
+    });
 }
 const nearest = (points, at) => points.reduce((a, b) => (Math.abs(b.at - at) < Math.abs(a.at - at) ? b : a));
 const plotWord = (y, words) =>
@@ -1453,50 +2050,16 @@ const plotWord = (y, words) =>
 /** A value in words. A lift with no added weight is the body's own, as on the dashboard. */
 const reading = ({ unit }, value, best) =>
   best && value === 0 ? 'Body' : `${amount(best ? value : Math.round(value))}${unit ? ` ${esc(unit)}` : ''}`;
-/** One tracked thing on its own scale, so calories never flatten protein. */
-function strip(line, x, picked, best) {
-  const { name, points, tint, glyph: picture } = line;
-  const said = (value) => reading(line, value, best);
-  const cap = (words, value) =>
-    `<div class="cap">${badge(picture, 34)}<b>${esc(name)}${words}</b><strong>${value}</strong></div>`;
-  if (!points.length)
-    return `<div class="strip">${cap('', '')}${fine('Nothing written down in this stretch.')}</div>`;
-  const values = points.map((p) => p.value);
-  const [low, high] = [Math.min(...values), Math.max(...values)];
-  const y = (value) =>
-    high === low
-      ? (PLOT.top + PLOT.bottom) / 2
-      : PLOT.bottom - ((value - low) / (high - low)) * (PLOT.bottom - PLOT.top);
-  // A stretch with nothing logged leaves a gap in food. Lifts aren't daily, so theirs join up.
-  const joins = (i) => i > 0 && (best || points[i].key - points[i - 1].key === 1);
-  const path = points.map((p, i) => `${joins(i) ? 'L' : 'M'}${n1(x(p.at))} ${n1(y(p.value))}`).join('');
-  const now = nearest(points, picked.at);
-  const [cx, cy] = [n1(x(now.at)), n1(y(now.value))];
-  const small = points.length > 45 ? 1.8 : 2.6;
-  const art =
-    `<path d="M${PLOT.left} ${PLOT.top}H${PLOT.right}M${PLOT.left} ${PLOT.bottom}H${PLOT.right}" stroke="#e3dac7" stroke-width="1.500"/>` +
-    `<path d="M${cx} 0V${PLOT.height}" stroke="${K}" stroke-width="1.500" stroke-dasharray="3 3" opacity=".55"/>` +
-    `<path d="${path}" fill="none" stroke="${tint}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>` +
-    points
-      .map((p) => `<circle cx="${n1(x(p.at))}" cy="${n1(y(p.value))}" r="${small}" fill="${tint}"/>`)
-      .join('') +
-    `<circle cx="${cx}" cy="${cy}" r="6" fill="${tint}" stroke="#fbf8f0" stroke-width="2.500"/>` +
-    (high === low ? '' : plotWord(16, said(high)) + plotWord(66, said(low)));
-  const label = `${name}, ${high === low ? said(high) : `from ${said(low)} to ${said(high)}`}`;
-  // Lifts happen on different days, so a strip read on another day says which.
-  const own = now.key === picked.key ? '' : `<small>${esc(now.name)}</small>`;
-  return `<div class="strip">${cap(own, said(now.value))}${svg(`0 0 ${PLOT.width} ${PLOT.height}`, label, art, 'data-plot')}</div>`;
-}
-
-/** The strips, the slider's stops and the words for the day it is on. */
-function readLines(h, state, goblin) {
-  const best = goblin === 'iron';
-  const series = list(h.series);
+/**
+ * The lines on screen, the slider's stops and the words for the day it is on.
+ * Each goblin draws its own strips from them. `best` keeps a day's highest value.
+ */
+function readLines(rows, state, { best = false } = {}) {
+  const series = list(rows);
   const every = series.flatMap((s) => pointsOf(s).map(([date]) => dayOf(date))).filter(Number.isFinite);
   // The goblin's day can be ahead of this device's.
   const end = Math.max(today(), Math.min(Math.max(...every, 0), today() + DAY));
   const from = end - (SPAN[state.range] - 1) * DAY;
-  const x = (at) => PLOT.left + ((at - from) / (end - from)) * (PLOT.right - PLOT.left);
   const lines = series
     .map((s, i) => ({
       ...s,
@@ -1505,13 +2068,14 @@ function readLines(h, state, goblin) {
       glyph: known(s.glyph),
       points: dots(s, state.range, best, end),
     }))
-    .filter((s) => !state.hidden.includes(s.name));
+    .filter((s) => !state.hidden.includes(keyOf(series, s.i)));
   const stops = [...new Map(lines.flatMap((s) => s.points.map((p) => [p.key, p]))).values()].sort(
     (a, b) => a.key - b.key,
   );
   // Until a day is picked, the slider rests on the newest one.
   const now = state.at === null || !stops.length ? stops.at(-1) : nearest(stops, state.at);
   return {
+    lines,
     stops,
     from,
     end,
@@ -1523,360 +2087,2047 @@ function readLines(h, state, goblin) {
           .map((s) => `${s.name} ${reading(s, nearest(s.points, now.at).value, best)}`)
           .join(', ')}`
       : '',
-    body: lines.length
-      ? lines.map((s) => strip(s, x, now ?? { at: end }, best)).join('')
-      : '<p class="none">Everything is hidden. Show one to see its line.</p>',
+    body: lines.length ? '' : '<p class="none">Everything is hidden. Show one to see its line.</p>',
   };
 }
 const PICK = { month: 'day', quarter: 'week', year: 'month' };
-const EACH = {
-  food: {
-    month: 'Each dot is one day. A gap is a day with nothing logged.',
+/** The strips in their panel, over the slider. `each` says what one dot is. */
+function linesPanel({ body, say, aloud, stops, index }, each, pick) {
+  const slider =
+    stops.length > 1
+      ? `<label class="scrub"><span data-when>${esc(say)}</span><input type="range" min="0" max="${stops.length - 1}" step="1" value="${index}" data-scrub aria-label="Pick a ${pick}" aria-valuetext="${esc(aloud)}"></label>`
+      : `<p class="scrub"><span>${esc(say)}</span></p>`;
+  return `<div class="panel graph"><div data-lines>${body}</div>${stops.length ? slider + fine(each) : ''}</div>`;
+}
+/** Every dot of the strips on screen, as rows for the table. */
+const linesNumbers = ({ lines, stops }, title, best) => ({
+  title,
+  head: ['When', ...lines.map((s) => s.name)],
+  rows: [...stops].reverse().map((stop) => [
+    stop.name,
+    ...lines.map((s) => {
+      const dot = s.points.find((p) => p.key === stop.key);
+      return dot ? `${best && dot.value === 0 ? 'Body' : amount(best ? dot.value : Math.round(dot.value))}${s.unit ? ` ${s.unit}` : ''}` : undefined;
+    }),
+  ]),
+});
+/** Two lines show at first, and the rest wait behind their buttons. */
+const startLines = (range) => (h) => ({
+  range,
+  at: null,
+  // By name, because the newest lift comes first and the order changes with it.
+  hidden: list(h?.series)
+    .map((_, i, series) => keyOf(series, i))
+    .slice(2),
+});
+// Macro's history: a strip for each nutrient with its usual range, a usual week
+// for the one that is picked, and which part of the energy each kind of food gives.
+PARTS.macro = (() => {
+  const EACH = {
+    month: 'Each dot is a day, and each gap has nothing logged.',
     quarter: 'Each dot is a week’s daily average.',
     year: 'Each dot is a month’s daily average.',
-  },
-  lift: {
+  };
+  const TABLE = { month: 'Day by day', quarter: 'Week by week', year: 'Month by month' };
+  const LAST = { month: 'the last 30 days', quarter: 'the last 3 months', year: 'the last year' };
+  // The tool keeps one year, so a year has nothing before it.
+  const BEFORE = { month: 'the 30 before', quarter: 'the 3 before' };
+  /** Fewer days than this say too little for a usual range or a comparison. */
+  const ENOUGH = 7;
+  /** Calories in a gram. */
+  const ENERGY = { protein: 4, carbs: 4, fat: 9 };
+
+  /* ---------- the days behind the dots ---------- */
+  /** The days logged from one day to another, as [day, value]. */
+  const between = (item, from, end) =>
+    pointsOf(item)
+      .map(([date, value]) => [dayOf(date), value])
+      .filter(([day, value]) => day >= from && day <= end && Number.isFinite(value));
+  const average = (days) => days.reduce((sum, [, value]) => sum + value, 0) / days.length;
+  /** Where the middle half of the days begins and ends. */
+  function usual(days) {
+    if (days.length < ENOUGH) return null;
+    const values = days.map(([, value]) => value).sort((a, b) => a - b);
+    const at = (part) => {
+      const place = (values.length - 1) * part;
+      const under = Math.floor(place);
+      const next = values[Math.min(under + 1, values.length - 1)];
+      return values[under] + (next - values[under]) * (place - under);
+    };
+    return [at(0.25), at(0.75)];
+  }
+  /** "104 g", for the table and for reading aloud. */
+  const said = (item, value) => `${amount(Math.round(value))}${item.unit ? ` ${item.unit}` : ''}`;
+  /** "88 to 119 g", or one amount when both ends read the same. */
+  const spanOf = (item, [from, to]) =>
+    Math.round(from) === Math.round(to) ? said(item, to) : `${amount(Math.round(from))} to ${said(item, to)}`;
+
+  /* ---------- the strips ---------- */
+  /**
+   * A strip like the shared one, with the band the middle half of its days falls in.
+   * Weekly and monthly dots move less than days do, so the scale makes room for the band.
+   */
+  function usualStrip(line, days, read, picked) {
+    const { name, points, tint, glyph: picture } = line;
+    const cap = (small, value) =>
+      `<div class="cap">${badge(picture, 34)}<b>${esc(name)}${small}</b><strong>${value}</strong></div>`;
+    if (!points.length)
+      return `<div class="strip">${cap('', '')}${fine('Nothing written down in this stretch.')}</div>`;
+    const band = usual(days);
+    const values = [...points.map((p) => p.value), ...(band ?? [])];
+    const ends = [Math.min(...values), Math.max(...values)];
+    // A scale never spans less than a tenth of its amounts, so a gram of difference stays small.
+    const spare = Math.max(0, (ends[1] * 0.1 - (ends[1] - ends[0])) / 2);
+    const [least, most] = [ends[0] - spare, ends[1] + spare];
+    const level = Math.round(ends[0]) === Math.round(ends[1]);
+    const x = (at) => PLOT.left + ((at - read.from) / (read.end - read.from)) * (PLOT.right - PLOT.left);
+    const y = (value) =>
+      most === least
+        ? (PLOT.top + PLOT.bottom) / 2
+        : PLOT.bottom - ((value - least) / (most - least)) * (PLOT.bottom - PLOT.top);
+    const [left, width] = [PLOT.left - 6, PLOT.right - PLOT.left + 12];
+    const [top, bottom] = band ? [y(band[1]), y(band[0])] : [];
+    const shade =
+      band && bottom > top
+        ? `<rect data-usual x="${left}" y="${n1(top)}" width="${width}" height="${n1(bottom - top)}" fill="${mix(tint, C, 0.82)}"/>` +
+          `<path d="M${left} ${n1(top)}h${width}M${left} ${n1(bottom)}h${width}" stroke="${tint}" stroke-width="1.500" stroke-dasharray="1 4" stroke-linecap="round"/>`
+        : '';
+    // A stretch with nothing logged leaves a gap.
+    const path = points
+      .map((p, i) => `${i && p.key - points[i - 1].key === 1 ? 'L' : 'M'}${n1(x(p.at))} ${n1(y(p.value))}`)
+      .join('');
+    const now = nearest(points, picked.at);
+    const [cx, cy] = [n1(x(now.at)), n1(y(now.value))];
+    const art =
+      `<path d="M${PLOT.left} ${PLOT.top}H${PLOT.right}M${PLOT.left} ${PLOT.bottom}H${PLOT.right}" stroke="#e3dac7" stroke-width="1.500"/>` +
+      shade +
+      `<path d="M${cx} 0V${PLOT.height}" stroke="${K}" stroke-width="1.500" stroke-dasharray="3 3" opacity=".55"/>` +
+      `<path d="${path}" fill="none" stroke="${tint}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>` +
+      points
+        .map((p) => `<circle cx="${n1(x(p.at))}" cy="${n1(y(p.value))}" r="2.6" fill="${tint}"/>`)
+        .join('') +
+      `<circle cx="${cx}" cy="${cy}" r="6" fill="${tint}" stroke="${C}" stroke-width="2.500"/>` +
+      (level ? '' : plotWord(16, esc(said(line, most))) + plotWord(66, esc(said(line, least))));
+    const dotted = points.map((p) => p.value);
+    const [first, last] = [Math.min(...dotted), Math.max(...dotted)];
+    const label =
+      `${name}, ${said(line, first) === said(line, last) ? said(line, last) : `from ${said(line, first)} to ${said(line, last)}`}` +
+      (shade && !level ? `, half the days between ${said(line, band[0])} and ${said(line, band[1])}` : '');
+    const small =
+      (band ? `<small>Usual ${esc(spanOf(line, band))}</small>` : '') +
+      (now.key === picked.key ? '' : `<small>${esc(now.name)}</small>`);
+    return `<div class="strip">${cap(small, esc(said(line, now.value)))}${svg(`0 0 ${PLOT.width} ${PLOT.height}`, label, art, 'data-plot')}</div>`;
+  }
+  function lines(h, state) {
+    const read = readLines(h.series, state);
+    const picked = read.stops[read.index] ?? { at: read.end };
+    if (!read.lines.length) return read;
+    // A line's points are its dots by now, so the days come from the history.
+    const daysOf = (line) => settled(between(list(h.series)[line.i], read.from, read.end), read.end);
+    return { ...read, body: read.lines.map((line) => usualStrip(line, daysOf(line), read, picked)).join('') };
+  }
+
+  /* ---------- the first line ---------- */
+  function leadOf(item, days, before, range) {
+    const last = LAST[range];
+    if (!days.length) return `Nothing is logged for ${item.name} in ${last}.`;
+    const now = said(item, average(days));
+    if (days.length === 1) return `${item.name} came to ${now} on the one day logged in ${last}.`;
+    if (days.length < ENOUGH) return `${item.name} averaged ${now} a day over the ${days.length} full days logged in ${last}.`;
+    // Today isn't counted, so a full stretch is a day short.
+    const some = days.length < SPAN[range] - 1 ? ` (${days.length} logged)` : '';
+    const start = `${item.name} averaged ${now} a day in ${last}${some}`;
+    if (before.length < ENOUGH) return `${start}.`;
+    // From the rounded averages, so the numbers on the page add up.
+    const change = Math.round(average(days)) - Math.round(average(before));
+    if (!change) return `${start}, the same as in ${BEFORE[range]}.`;
+    const way = change > 0 ? 'more' : item.unit ? 'less' : 'fewer';
+    return `${start}, ${said(item, Math.abs(change))} ${way} than in ${BEFORE[range]}.`;
+  }
+
+  /* ---------- a usual week ---------- */
+  const picker = (series, now) =>
+    `<div class="macro-picks" role="group" aria-label="What the week shows">${series
+      .map(
+        (item, i) =>
+          `<button data-set="pick" data-to="${i}" aria-pressed="${i === now}">${badge(known(item.glyph), 38, i === now ? mix(lineTint(i), '#ffffff', 0.55) : '#fff')}<span>${esc(cut(item.name, 24))}</span></button>`,
+      )
+      .join('')}</div>`;
+  /** Seven bubbles. A day with 0 of something still counts as written down. */
+  function weekBubbles(item, week, tint) {
+    const averages = week.map((days) => (days.length ? average(days) : null));
+    const top = Math.max(...averages, 0);
+    return `<ol class="week">${averages
+      .map((value, i) => {
+        const seen = value !== null;
+        const under = seen ? amount(Math.round(value)) : '–';
+        return `<li>${bubble(value ?? 0, top, { fill: mix(tint, '#ffffff', value === top ? 0 : 0.65), say: '' })}<b aria-hidden="true">${WEEKDAYS[i].slice(0, 2)}</b><small aria-hidden="true">${under}</small><span class="hidden">${WEEKDAYS[i]}: ${seen ? esc(said(item, value)) : 'nothing written down'}</span></li>`;
+      })
+      .join('')}</ol>`;
+  }
+
+  /* ---------- where the energy comes from ---------- */
+  /** Whole percents that add up to 100: the ones cut the most get the spare points. */
+  function percents(parts) {
+    const all = parts.reduce((sum, v) => sum + v, 0);
+    const exact = parts.map((v) => (v / all) * 100);
+    const whole = exact.map(Math.floor);
+    const spare = 100 - whole.reduce((sum, v) => sum + v, 0);
+    exact
+      .map((v, i) => [v - whole[i], i])
+      .sort((a, b) => b[0] - a[0])
+      .slice(0, spare)
+      .forEach(([, i]) => (whole[i] += 1));
+    return whole;
+  }
+  /** Protein, carbs and fat on the days that have all three, or null when that says nothing. */
+  function energyOf(inRange, series) {
+    const found = Object.keys(ENERGY).map((id) => series.findIndex((item) => item.id === id));
+    if (found.includes(-1)) return null;
+    const byDay = found.map((i) => new Map(inRange[i]));
+    const days = [...byDay[0].keys()].filter((day) => byDay.every((kept) => kept.has(day)));
+    const grams = byDay.map((kept) => days.reduce((sum, day) => sum + Math.max(0, kept.get(day)), 0) / days.length);
+    const energy = Object.values(ENERGY).map((each, i) => each * grams[i]);
+    const all = energy.reduce((sum, v) => sum + v, 0);
+    if (!(all > 0)) return null;
+    const whole = percents(energy);
+    return found.map((i, at) => ({
+      item: series[i],
+      tint: lineTint(i),
+      grams: grams[at],
+      share: energy[at] / all,
+      percent: whole[at],
+    }));
+  }
+  const BAR = { left: 2, width: 322, top: 3, height: 50 };
+  /** Three names, each 104 wide, as near their part of the bar as they fit. */
+  function spread(middles) {
+    const [least, most, gap] = [53, 273, 104];
+    const at = [...middles];
+    at.forEach((x, i) => (at[i] = Math.max(x, i ? at[i - 1] + gap : least)));
+    for (let i = at.length - 1; i >= 0; i -= 1)
+      at[i] = Math.min(at[i], i < at.length - 1 ? at[i + 1] - gap : most);
+    return at;
+  }
+  function energyBar(parts) {
+    let x = BAR.left;
+    const cells = parts.map((part) => {
+      const width = part.share * BAR.width;
+      x += width;
+      return { ...part, x: x - width, width, middle: x - width / 2 };
+    });
+    const names = spread(cells.map((c) => c.middle));
+    const [w, t, r] = [BAR.width, BAR.top, 18];
+    const round = `M${BAR.left + r} ${t}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${BAR.height - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - BAR.height}a${r} ${r} 0 0 1 ${r} ${-r}z`;
+    const quiet = (at, words) =>
+      `<text x="${n1(at)}" y="119" font-size="13" font-weight="600" fill="${SOFT}" text-anchor="middle">${esc(words)}</text>`;
+    const art =
+      cells
+        .map(
+          (c, i) =>
+            `<rect data-part x="${n1(c.x)}" y="${BAR.top}" width="${n1(c.width)}" height="${BAR.height}" fill="${mix(c.tint, '#ffffff', 0.45)}"/>` +
+            (i && c.width && c.x > BAR.left ? `<path d="M${n1(c.x)} ${BAR.top}v${BAR.height}" stroke="${K}" stroke-width="2.500"/>` : ''),
+        )
+        .join('') +
+      // The panel's own cream over the four corners, so any part can sit at either end.
+      `<path d="M0 0H326V56H0Z${round}" fill="${C}" fill-rule="evenodd"/><path d="${round}" fill="none" stroke="${K}" stroke-width="3"/>` +
+      cells
+        .map((c, i) => {
+          const from = Math.min(BAR.left + BAR.width - 12, Math.max(BAR.left + 12, c.middle));
+          return (
+            (c.width >= 46 ? glyph(known(c.item.glyph), n1(c.middle), BAR.top + BAR.height / 2, 0.42) : '') +
+            (c.width ? `<path d="M${n1(from)} 57L${n1(names[i])} 67" stroke="${K}" stroke-width="2" stroke-linecap="round"/>` : '') +
+            text(names[i], 86, 20, `${c.percent}%`) +
+            text(names[i], 103, 14, cut(c.item.name, 13)) +
+            quiet(names[i], `${said(c.item, c.grams)} a day`)
+          );
+        })
+        .join('');
+    const label = `Share of energy: ${cells.map((c) => `${c.item.name} ${c.percent}%`).join(', ')}`;
+    return svg('0 0 326 124', label, art);
+  }
+
+  /* ---------- all of it ---------- */
+  function draw(h, state) {
+    const series = list(h.series);
+    if (!series.some((s) => pointsOf(s).length)) return nothing();
+    const read = lines(h, state);
+    const { range } = state;
+    const { from, end } = read;
+    const pick = series[state.pick] ? state.pick : 0;
+    const item = series[pick];
+    const inRange = series.map((s) => settled(between(s, from, end), end));
+    const earlier = series.map((s) => between(s, from - SPAN[range] * DAY, from - DAY));
+    const some = inRange.some((days) => days.length);
+    const week = WEEKDAYS.map((_, i) => inRange[pick].filter(([day]) => weekday(day) === i));
+    const energy = energyOf(inRange, series);
+    const banded = read.lines.some((line) => usual(inRange[line.i]));
+
+    const body =
+      rangePicker(range) +
+      '<h3>Over time</h3>' +
+      chips(series, state.hidden, lineTint) +
+      linesPanel(read, `${EACH[range]}${banded ? ' The band is the middle half of days.' : ''}`, PICK[range]) +
+      (some
+        ? `<h3>A usual week</h3><div class="panel">${picker(series, pick)}${weekBubbles(item, week, lineTint(pick))}${fine(`Averages of the days logged in ${LAST[range]}, without today. The largest is darker.`)}</div>`
+        : '') +
+      (energy
+        ? `<h3>Where it comes from</h3><div class="panel macro-energy">${energyBar(energy)}${fine('Share of calories: 4 in a gram of protein or carbs, 9 in a gram of fat.')}</div>`
+        : '');
+
+    const compared = BEFORE[range] && earlier.some((days) => days.length);
+    const cell = (s, days) => (days.length ? said(s, average(days)) : undefined);
+    const numbers = [linesNumbers(read, TABLE[range])];
+    if (some)
+      numbers.push(
+        {
+          title: 'Averages',
+          head: ['Nutrient', 'Average a day', 'Middle half of days', 'Full days', ...(compared ? [range === 'month' ? 'The 30 days before' : 'The 3 months before'] : [])],
+          rows: series.map((s, i) => {
+            const band = usual(inRange[i]);
+            return [s.name, cell(s, inRange[i]), band ? spanOf(s, band) : undefined, inRange[i].length, ...(compared ? [cell(s, earlier[i])] : [])];
+          }),
+        },
+        {
+          title: `A usual week, ${item.name}`,
+          head: ['Weekday', 'Average', 'Full days'],
+          rows: week.map((days, i) => [WEEKDAYS[i], cell(item, days), days.length]),
+        },
+      );
+    if (energy)
+      numbers.push({
+        title: 'Where it comes from',
+        head: ['Part', 'Share of energy', 'Average a day'],
+        rows: energy.map((part) => [part.item.name, `${part.percent}%`, said(part.item, part.grams)]),
+      });
+    return {
+      lead: some ? leadOf(item, inRange[pick], earlier[pick], range) : `Nothing is logged in ${LAST[range]}.`,
+      body,
+      numbers,
+    };
+  }
+
+  return {
+    tool: 'macro_show_history',
+    kind: 'lines',
+    title: 'Day by day',
+    // The week and the first line open on protein.
+    start: (h) => ({
+      ...startLines('month')(h),
+      pick: Math.max(0, list(h?.series).findIndex((item) => item.id === 'protein')),
+    }),
+    draw,
+    lines,
+  };
+})();
+// Iron's history: a stepped strip for each lift, the heaviest set of each, how
+// far each has come, and the weeks. On an assisted machine more weight is more
+// help and the page can't tell, so it says "heaviest" and never "best" or "weaker".
+PARTS.iron = (() => {
+  const EACH = {
     month: 'Each dot is a workout’s heaviest set.',
     quarter: 'Each dot is a workout’s heaviest set.',
     year: 'Each dot is a month’s heaviest set.',
-  },
-};
-function linesPart(h, state, { goblin }) {
-  const series = list(h.series);
-  if (!series.some((s) => pointsOf(s).length)) return NOTHING;
-  const { body, say, aloud, stops, index } = readLines(h, state, goblin);
-  const slider =
-    stops.length > 1
-      ? `<label class="scrub"><span data-when>${esc(say)}</span><input type="range" min="0" max="${stops.length - 1}" step="1" value="${index}" data-scrub aria-label="Pick a ${goblin === 'iron' && state.range !== 'year' ? 'day' : PICK[state.range]}" aria-valuetext="${esc(aloud)}"></label>`
-      : `<p class="scrub"><span>${esc(say)}</span></p>`;
-  const each = EACH[goblin === 'iron' ? 'lift' : 'food'][state.range];
-  return `${rangePicker(state.range)}${chips(series, state.hidden, lineTint)}<div class="panel graph"><div data-lines>${body}</div>${stops.length ? slider + fine(each) : ''}</div>`;
-}
-
-/* ---------- Habit: a month of bubbles ---------- */
-function daysPart(h, state) {
-  const habits = list(h.series).map((s, i) => ({
-    ...s,
-    i,
-    glyph: known(s.glyph),
-    done: new Set((Array.isArray(s.done) ? s.done : []).map(dayOf)),
-  }));
-  if (!habits.length) return NOTHING;
-  const shown = habits.filter((s) => !state.hidden.includes(s.name));
-  const key = monthKey(today()) - state.back;
-  const start = monthStart(key);
-  const length = (monthStart(key + 1) - start) / DAY;
-  const cell = (_, i) => {
-    const day = start + i * DAY;
-    const did = shown.filter((s) => s.done.has(day));
-    const size = did.length ? 8 + 11 * (did.length / shown.length) : 3;
-    const inside =
-      did.length === 1
-        ? `<g transform="translate(22 22) scale(.26)">${GL[did[0].glyph]}</g>`
-        : did.length
-          ? text(22, 27, 15, did.length)
-          : '';
-    const ring =
-      day === today()
-        ? `<circle cx="22" cy="22" r="20.500" fill="none" stroke="${K}" stroke-width="2.500"/>`
-        : '';
-    const fill = did.length ? '#8cbf4f' : day > today() ? '#efe8d8' : '#d8cdb6';
-    const names = `${day === today() ? ', today' : ''}${did.length ? `: ${did.map((s) => s.name).join(', ')}` : ''}`;
-    return `<li>${svg('0 0 44 44', '', `${ring}<circle cx="22" cy="22" r="${n1(size)}" fill="${fill}" ${did.length ? `stroke="${K}" stroke-width="2.500"` : ''}/>${inside}`)}<small aria-hidden="true">${i + 1}</small><span class="hidden">${esc(dayName(day) + names)}</span></li>`;
   };
-  if (!shown.length)
-    return `${chips(habits, state.hidden)}<p class="note">Everything is hidden. Show one to see its days.</p>`;
-  const inMonth = (s) => [...s.done].filter((day) => monthKey(day) === key).length;
-  const active = Array.from({ length }, (_, i) => start + i * DAY).filter((day) =>
-    shown.some((s) => s.done.has(day)),
-  );
-  return (
-    chips(habits, state.hidden) +
-    stepper(monthName(key), `${things(active.length, 'day')} with something done`, state.back, 11) +
-    `<div class="panel cal"><ol style="--first:${new Date(start).getUTCDay() + 1}">${Array.from({ length }, cell).join('')}</ol>${fine('A bigger bubble means more got done. A small dot is only a day with nothing written down.')}</div>` +
-    `<ul class="minis">${shown.map((s) => `<li>${badge(s.glyph, 88)}<div><b>${things(inMonth(s), 'day')}</b><span>${esc(s.name)}</span></div></li>`).join('')}</ul>`
-  );
-}
+  const GOLD = '#f2c230';
+  const PLATE = '#d9822b';
+  const TRACK = '#e3dac7';
 
-/* ---------- Gumption: nerves before and after, then every ask ---------- */
-const HARD = { easy: 'step1', medium: 'step2', hard: 'step3' };
-const hardness = (level) => (level < 3 ? 'easy' : level < 4 ? 'medium' : 'hard');
-const rated = (item) => Number.isFinite(item.before) && Number.isFinite(item.after);
-function nerves(level) {
-  const name = `${String(level.name).charAt(0).toUpperCase()}${String(level.name).slice(1)}`;
-  if (!rated(level)) return `<li><b>${esc(name)}</b><span class="grow">Not rated yet</span></li>`;
-  const x = (value) => n1(24 + (Math.min(4, Math.max(0, value)) / 4) * 212);
-  const [before, after] = [x(level.before), x(level.after)];
-  const art =
-    '<path d="M24 22H236" stroke="#ded4bf" stroke-width="6" stroke-linecap="round"/>' +
-    `<path d="M${before} 22H${after}" stroke="${K}" stroke-width="6" stroke-linecap="round" stroke-dasharray="1 10"/>` +
-    `<g transform="translate(${before} 22) scale(.5)">${GL.afraid}</g><g transform="translate(${after} 22) scale(.5)">${GL.calm}</g>`;
-  return `<li><b>${esc(name)}</b>${svg('0 0 260 44', `Nerves ${level.before} before and ${level.after} after, out of 4`, art)}<span aria-hidden="true">${level.before} → ${level.after}</span></li>`;
-}
-function asksPart(h) {
-  const asks = list(h.asks);
-  if (!asks.length) return NOTHING;
-  const levels = list(h.levels);
+  /* ---------- what was lifted ---------- */
+  const byReps = (s) => s.unit === 'reps';
+  /** A converted weight can run to three decimals, so a long one keeps a single one here. The tables have it whole. */
+  const short = (value) => {
+    const whole = amount(value);
+    return whole.length > 6 ? amount(Math.round(value * 10) / 10) : whole;
+  };
+  /** A number and its unit, apart. A lift with no added weight is the body's own. */
+  const parts = (s, value, say = short) => {
+    if (value === 0 && !byReps(s)) return ['body', 'weight'];
+    return [say(value), value === 1 && byReps(s) ? 'rep' : cut(s.unit ?? '', 8)];
+  };
+  const said = (s, value, say) => parts(s, value, say).join(' ').trim();
+  const thisYear = (day) => new Date(day).getUTCFullYear() === new Date(today()).getUTCFullYear();
+  /** "Dec 9", or "Dec 2025" once it is another year. */
+  const when = (day) => (thisYear(day) ? dayName(day) : monthName(monthKey(day), 3));
+  /** The whole day, for the tables, where there is room for it. */
+  const whole = (day) => `${dayName(day)}${thisYear(day) ? '' : `, ${new Date(day).getUTCFullYear()}`}`;
+  /** The tool covers a year, and the goblin's day can be ahead of this device's. */
+  const inYear = (day) => day > today() - 367 * DAY && day <= today() + DAY;
+  /** One lift's days, oldest first, each with its heaviest set, and the days that set a new one. */
+  function liftOf(series) {
+    const days = new Map();
+    for (const [date, value] of pointsOf(series)) {
+      const day = dayOf(date);
+      if (!Number.isFinite(value) || value < 0 || !inYear(day)) continue;
+      days.set(day, Math.max(value, days.get(day) ?? 0));
+    }
+    const sets = [...days].sort(([a], [b]) => a - b).map(([day, value]) => ({ day, value }));
+    let top = sets[0];
+    const rises = new Set();
+    for (const set of sets) {
+      if (set.value <= top.value) continue;
+      top = set;
+      rises.add(set.day);
+    }
+    return { ...series, sets, rises, top, first: sets[0], last: sets.at(-1) };
+  }
+  /** Everything the charts share, worked out once for a drawing. */
+  function read(h) {
+    const all = list(h.series).map(liftOf);
+    // The tool sends its 12 newest lifts, and every workout day beside them.
+    const drawn = all.flatMap((s) => s.sets.map((set) => set.day));
+    const sent = (Array.isArray(h.days) ? h.days : []).map(dayOf).filter(inYear);
+    const days = [...new Set([...drawn, ...sent])].sort((a, b) => a - b);
+    // A history as long as the tool's own year may have begun before it.
+    return { all, lifts: all.filter((s) => s.sets.length), days, full: days[0] <= today() - 350 * DAY };
+  }
+  const starWord = (s, full) => `${byReps(s) ? 'most' : 'heaviest'} ${full ? 'in a year' : 'yet'}`;
+
+  /* ---------- the lead ---------- */
+  function leadOf({ lifts, days }) {
+    const risen = lifts
+      .filter((s) => s.rises.size)
+      .sort((a, b) => b.sets.length - a.sets.length || b.rises.size - a.rises.size);
+    const [s] = risen;
+    const on = (day, other) =>
+      monthKey(day) === monthKey(other) ? `on ${dayName(day)}` : `in ${monthName(monthKey(day))}`;
+    if (!s) {
+      const [first, last] = [days[0], days.at(-1)];
+      return `${things(days.length, 'workout')} written down, ${first === last ? `on ${dayName(first)}` : `from ${when(first)} to ${when(last)}`}.`;
+    }
+    const still = s.top.value === s.last.value && s.last.day > today() - 31 * DAY;
+    return `${cut(s.name, 40)}: ${said(s, s.first.value)} ${on(s.first.day, s.top.day)}, ${said(s, s.top.value)} ${still ? 'now' : on(s.top.day, s.first.day)}.`;
+  }
+
+  /* ---------- a strip for each lift ---------- */
+  // As wide as the shared strips, so the finger on them still finds its day.
+  const STRIP = { height: 90, top: 26, bottom: 78 };
+  const STAR = Array.from({ length: 10 }, (_, i) => {
+    const angle = (i * Math.PI) / 5 - Math.PI / 2;
+    const reach = i % 2 ? 0.5 : 1;
+    return [reach * Math.cos(angle), reach * Math.sin(angle)];
+  });
+  const starAt = (x, y, r) =>
+    `<path class="star" d="M${STAR.map(([a, b]) => `${n1(x + a * r)} ${n1(y + b * r)}`).join('L')}Z" fill="${GOLD}" stroke="${K}" stroke-width="${r < 6 ? 1.2 : 2}" stroke-linejoin="round"/>`;
+  const quiet = (x, y, words, anchor = 'end') =>
+    `<text x="${n1(x)}" y="${n1(y)}" font-size="13" font-weight="600" fill="${SOFT}" text-anchor="${anchor}">${esc(words)}</text>`;
+  const starred = (s, point, range) =>
+    range === 'year' ? [...s.rises].some((day) => monthKey(day) === point.key) : s.rises.has(point.key * DAY);
+
+  function strip(line, lift, now, x, { range, full }) {
+    const { name, points, tint, glyph: picture } = line;
+    const at = points.length ? nearest(points, now.at) : null;
+    const small = [byReps(line) ? 'Body weight' : '', at && at.key !== now.key ? at.name : ''].filter(
+      Boolean,
+    );
+    const cap = `<div class="cap">${badge(picture, 34)}<b>${esc(name)}${small.length ? `<small>${esc(small.join(', '))}</small>` : ''}</b><strong>${at ? esc(at.value === 0 ? 'Body' : said(line, at.value, amount)) : ''}</strong></div>`;
+    if (!at) return `<div class="strip">${cap}${fine('Nothing written down in this stretch.')}</div>`;
+    const values = points.map((p) => p.value);
+    const [low, high] = [Math.min(...values), Math.max(...values)];
+    const middle = (STRIP.top + STRIP.bottom) / 2;
+    const y = (value) =>
+      high === low ? middle : STRIP.bottom - ((value - low) / (high - low)) * (STRIP.bottom - STRIP.top);
+    // A lift stays where it is until the next workout, so the line steps.
+    const path = points
+      .map((p, i) => (i ? `H${n1(x(p.at))}V${n1(y(p.value))}` : `M${n1(x(p.at))} ${n1(y(p.value))}`))
+      .join('');
+    const rises = points.filter((p) => starred(lift, p, range));
+    const gap = Math.min(...rises.slice(1).map((p, i) => x(p.at) - x(rises[i].at)), 99);
+    const last = rises.at(-1);
+    const word = starWord(line, full);
+    const half = word.length * 3.05;
+    const levels = high === low ? [high] : [high, low];
+    const art =
+      levels
+        .map(
+          (v) => `<path d="M${PLOT.left} ${n1(y(v))}H${PLOT.right}" stroke="${TRACK}" stroke-width="1.500"/>`,
+        )
+        .join('') +
+      `<path d="M${n1(x(at.at))} 18V${STRIP.height}" stroke="${K}" stroke-width="1.500" stroke-dasharray="3 3" opacity=".55"/>` +
+      `<path d="${path}" fill="none" stroke="${tint}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>` +
+      points
+        .filter((p) => !rises.includes(p))
+        .map((p) => `<circle cx="${n1(x(p.at))}" cy="${n1(y(p.value))}" r="3.200" fill="${tint}"/>`)
+        .join('') +
+      rises.map((p) => starAt(x(p.at), y(p.value), Math.max(3.6, Math.min(7, gap / 2)))).join('') +
+      `<circle cx="${n1(x(at.at))}" cy="${n1(y(at.value))}" r="9" fill="none" stroke="${K}" stroke-width="2.200"/>` +
+      levels.map((v) => quiet(PLOT.width, y(v) + 4.5, v === 0 ? 'Body' : short(v))).join('') +
+      (last
+        ? quiet(Math.max(half, Math.min(PLOT.width - half, x(last.at))), y(last.value) - 15, word, 'middle')
+        : '');
+    const spread = high === low ? said(line, high) : `from ${said(line, low)} to ${said(line, high)}`;
+    const starry = last
+      ? `. ${things(rises.length, 'star')}, each the ${byReps(line) ? 'most reps' : 'heaviest set'} so far, the last ${range === 'year' ? 'in' : 'on'} ${last.name}`
+      : '';
+    return `<div class="strip">${cap}${svg(`0 0 ${PLOT.width} ${STRIP.height}`, `${name}, ${spread}${starry}`, art, 'data-plot')}</div>`;
+  }
+  function lines(h, state) {
+    const shared = readLines(h.series, state, { best: true });
+    const { all, full } = read(h);
+    const { from, end, stops, index } = shared;
+    const x = (at) => PLOT.left + ((at - from) / (end - from)) * (PLOT.right - PLOT.left);
+    const now = stops[index] ?? { at: end };
+    const body = shared.lines.length
+      ? shared.lines.map((s) => strip(s, all[s.i], now, x, { range: state.range, full })).join('')
+      : shared.body;
+    return { ...shared, body };
+  }
+  /** The strips' numbers, with a word where the picture has a star. */
+  function stripNumbers(shown, all, { range }, full) {
+    const table = linesNumbers(shown, 'Over time', true);
+    const stops = [...shown.stops].reverse();
+    table.rows = table.rows.map(([name, ...cells], r) => [
+      name,
+      ...cells.map((cell, c) => {
+        const s = shown.lines[c];
+        return cell && starred(all[s.i], stops[r], range) ? `${cell}, ${starWord(s, full)}` : cell;
+      }),
+    ]);
+    return table;
+  }
+
+  /* ---------- the heaviest set of each lift ---------- */
+  /** All one size: pounds, kilos and reps have no scale in common. */
+  const topBubble = (s, fill) => {
+    const [big, small] = parts(s, s.top.value);
+    return `<li>${svg(
+      '2 0 96 100',
+      said(s, s.top.value),
+      sticker(50, 48, 42, fill) +
+        glyph(known(s.glyph), 50, 25, 0.28) +
+        text(50, small ? 60 : 66, Math.min(27, 130 / big.length), big) +
+        (small ? text(50, 76, 14, small, 600) : ''),
+    )}<div><b>${esc(s.name)}</b><span>${esc(when(s.top.day))}</span></div></li>`;
+  };
+  const tops = (lifts, fill) =>
+    `<h3>Heaviest sets</h3><div class="over iron-row" role="region" tabindex="0" aria-label="Heaviest set of each lift, scrolls sideways"><ul class="minis iron-tops">${lifts.map((s) => topBubble(s, fill)).join('')}</ul></div>`;
+
+  /* ---------- how far each lift has come ---------- */
+  const FAR = { width: 300, height: 52, left: 8, right: 290, y: 17 };
+  /** Wide enough for the lettering at 13, so two labels are kept apart without measuring. */
+  const wide = (words) => words.length * 6.2;
+  /** First and heaviest. When the first is the heaviest, the newest takes the other end. */
+  const endsOf = (s) =>
+    s.rises.size ? [s.first, s.top] : s.last.value < s.first.value ? [s.first, s.last] : [s.first];
+  const plate = (kind, x) => {
+    const [w, tall, fill] = kind === 'first' ? [9, 19, '#fff'] : [11, 29, PLATE];
+    return `<rect data-plate="${kind}" x="${n1(x - w / 2)}" y="${n1(FAR.y - tall / 2)}" width="${w}" height="${tall}" rx="3" fill="${fill}" stroke="${K}" stroke-width="2.500"/>`;
+  };
+  function farRow(s) {
+    const ends = endsOf(s);
+    const x = (value) => FAR.left + (s.top.value > 0 ? value / s.top.value : 0) * (FAR.right - FAR.left);
+    const [first, last] = ends.map((set) => x(set.value));
+    const label = (set) => `${said(s, set.value)}, ${when(set.day)}`;
+    const same = !last && s.sets.length > 1 ? `${label(s.first)} and ${when(s.last.day)}` : label(s.first);
+    // From left to right, each label under its plate, nudged off the edges and off each other.
+    const labels = (
+      last === undefined
+        ? [{ x: first, say: same }]
+        : [
+            { x: first, say: label(ends[0]) },
+            { x: last, say: label(ends[1]) },
+          ]
+    ).sort((a, b) => a.x - b.x);
+    let limit = FAR.width;
+    for (const item of [...labels].reverse()) {
+      const half = wide(item.say) / 2;
+      item.x = Math.max(half, Math.min(limit - half, item.x));
+      limit = item.x - half - 8;
+    }
+    let least = 0;
+    for (const item of labels) {
+      const half = wide(item.say) / 2;
+      item.x = Math.max(least + half, item.x);
+      least = item.x + half + 8;
+    }
+    const handle =
+      last === undefined
+        ? ''
+        : ['8" stroke="' + K, '3.500" stroke="#cfd3d6']
+            .map((paint) => `<path d="M${n1(first)} ${FAR.y}H${n1(last)}" stroke-width="${paint}"/>`)
+            .join('');
+    const art =
+      `<path d="M${FAR.left} ${FAR.y}H${FAR.right}" stroke="${TRACK}" stroke-width="4" stroke-linecap="round"/>` +
+      handle +
+      (last === undefined ? plate('last', first) : plate('last', last) + plate('first', first)) +
+      labels.map((item) => quiet(item.x, 46, item.say, 'middle')).join('');
+    const aloud =
+      last === undefined
+        ? same
+        : `first ${label(ends[0])}, ${s.rises.size ? (byReps(s) ? 'most' : 'heaviest') : 'newest'} ${label(ends[1])}`;
+    return `<li><b>${esc(s.name)}</b>${svg(`0 0 ${FAR.width} ${FAR.height}`, `${s.name}, ${aloud}`, art)}</li>`;
+  }
+  const sinceName = (full) => (full ? 'Over the past year' : 'Since you started');
+  function far(lifts, full) {
+    const most = lifts.length > 6 ? 5 : 6;
+    const rest = lifts.slice(most);
+    const rowsOf = (some) => `<ul class="iron-far">${some.map(farRow).join('')}</ul>`;
+    return `<h3>${sinceName(full)}</h3><div class="panel">${rowsOf(lifts.slice(0, most))}${rest.length ? `<details><summary>${rest.length} more lifts</summary>${rowsOf(rest)}</details>` : ''}${fine('Each line runs from 0 to that lift’s heaviest set. The white plate is the first day.')}</div>`;
+  }
+
+  /** Says so when there are more lifts than the tool sends. */
+  const older = (h, all) => {
+    const rest = count(h.lifts) - all.length;
+    return rest > 0 ? `<p class="note">${things(rest, 'older lift')} ${rest === 1 ? 'isn’t' : 'aren’t'} drawn here. The weeks below count every workout.</p>` : '';
+  };
+
+  /* ---------- workouts by week ---------- */
+  function weeksOf(days) {
+    const monday = (day) => day - weekday(day) * DAY;
+    const weeks = [];
+    for (let start = monday(days[0]); start <= Math.max(today(), days.at(-1)); start += 7 * DAY)
+      weeks.push({ start, count: days.filter((day) => monday(day) === start).length });
+    return weeks;
+  }
+  /** A column for each month, its weeks from the top down, so a year fits without scrolling. */
+  function weekChart(weeks) {
+    const width = 326;
+    const keys = weeks.map((week) => monthKey(week.start));
+    const months = keys.at(-1) - keys[0] + 1;
+    const cell = Math.min(44, width / months);
+    const left = (width - months * cell) / 2;
+    const top = Math.max(...weeks.map((week) => week.count), 3);
+    const seat = (i) => keys.slice(0, i).filter((key) => key === keys[i]).length;
+    // The first month starts in the row its week has in the calendar.
+    const skipped = months === 1 ? 0 : Math.floor((new Date(weeks[0].start).getUTCDate() - 1) / 7);
+    const deepest = Math.max(...weeks.map((_, i) => seat(i) + (keys[i] === keys[0] ? skipped : 0)));
+    const height = n1(22 + (deepest + 1) * cell);
+    const dots = weeks
+      .map(({ count: n }, i) => {
+        const cx = left + (keys[i] - keys[0] + 0.5) * cell;
+        const cy = 22 + (seat(i) + (keys[i] === keys[0] ? skipped : 0) + 0.5) * cell;
+        const r = n ? radius(n, top, cell / 2 - 2, 6.4) : 2.6;
+        return (
+          `<circle data-days="${n}" cx="${n1(cx)}" cy="${n1(cy)}" r="${n1(r)}" fill="${n ? PLATE : QUIET}" ${n ? `stroke="${K}" stroke-width="${cell < 30 ? 1.5 : 2.5}"` : ''}/>` +
+          (n ? text(cx, cy + 4.4, 12.5, n) : '')
+        );
+      })
+      .join('');
+    // Three letters need about 30, so narrow months are named every other one, counting back from now.
+    const every = cell < 30 ? 2 : 1;
+    const names = Array.from({ length: months }, (_, i) =>
+      (months - 1 - i) % every
+        ? ''
+        : quiet(left + (i + 0.5) * cell, 14, MONTHS[(keys[0] + i) % 12].slice(0, 3), 'middle'),
+    ).join('');
+    const label = `Workout days for each of ${things(weeks.length, 'week')}, from ${when(weeks[0].start)}, ${Math.max(...weeks.map((week) => week.count))} at most`;
+    return `<h3>Workouts by week</h3><div class="panel iron-weeks">${svg(`0 0 ${width} ${height}`, label, names + dots)}${fine('Each bubble is a week, and its number is the days with a workout.')}</div>`;
+  }
+
+  function draw(h, state, { colors }) {
+    const { all, lifts, days, full } = read(h);
+    if (!lifts.length) return nothing();
+    const shown = lines(h, state);
+    const pick = state.range === 'year' ? 'month' : 'day';
+    const weeks = weeksOf(days);
+    const cell = (s, set) => `${said(s, set.value, amount)}, ${whole(set.day)}`;
+    return {
+      lead: leadOf({ lifts, days }),
+      body:
+        `<h3>Over time</h3>${rangePicker(state.range)}${chips(all, state.hidden, lineTint)}${linesPanel(shown, EACH[state.range], pick)}` +
+        tops(lifts, colors.bubble) +
+        far(lifts, full) +
+        older(h, all) +
+        weekChart(weeks),
+      numbers: [
+        stripNumbers(shown, all, state, full),
+        {
+          title: sinceName(full),
+          head: ['Lift', 'First', 'Heaviest', 'Newest'],
+          rows: lifts.map((s) => [s.name, cell(s, s.first), cell(s, s.top), cell(s, s.last)]),
+        },
+        {
+          title: 'Workouts by week',
+          head: ['Week of', 'Days'],
+          rows: [...weeks].reverse().map((week) => [whole(week.start), week.count || undefined]),
+        },
+      ],
+    };
+  }
+
+  return {
+    tool: 'iron_goblin_show_history',
+    kind: 'lines',
+    title: 'Lift by lift',
+    start: startLines('quarter'),
+    draw,
+    lines,
+  };
+})();
+// Habit's history: a month of bubbles, then twelve weeks of each habit and the
+// weekdays anything gets done on. Every chart counts days, never days in a row.
+PARTS.habit = (() => {
+  const WEEKS = 12;
+  const DID = '#8cbf4f';
+  /** The same green, quieter, for every weekday but a habit's fullest. */
+  const PALE = '#d9eac2';
+
+  const read = (h) =>
+    list(h.series).map((s) => ({
+      name: s.name,
+      say: s.name ? String(s.name) : 'A habit',
+      glyph: known(s.glyph),
+      done: new Set(
+        (Array.isArray(s.done) ? s.done : []).map(dayOf).filter((day) => Number.isFinite(day) && day <= today()),
+      ),
+    }));
+  const daysFrom = (start, length) => Array.from({ length }, (_, i) => start + i * DAY);
+  const doneOn = (days, s) => days.filter((day) => s.done.has(day)).length;
+  const dot = (x, y, r, fill, line) =>
+    `<circle cx="${n1(x)}" cy="${n1(y)}" r="${n1(r)}" fill="${fill}"${line ? ` stroke="${K}" stroke-width="${line}"` : ''}/>`;
+
+  /** "Walk: 21 days in December.", for the habit done most. Habits done equally often share it. */
+  function leadOf(shown, days, key) {
+    const month = monthName(key);
+    const counts = shown.map((s) => doneOn(days, s));
+    const top = Math.max(...counts);
+    if (!top) return `Nothing marked done in ${month}${key === monthKey(today()) ? ' yet' : ''}.`;
+    const first = shown.filter((_, i) => counts[i] === top).map((s) => cut(s.say, 40));
+    const who = first.length > 2 ? `${first.length} habits` : first.join(' and ');
+    return `${who}: ${things(top, 'day')}${first.length > 1 ? ' each' : ''} in ${month}.`;
+  }
+
+  /* ---------- the month ---------- */
+  function monthOf(shown, days) {
+    const cell = (day, i) => {
+      const did = shown.filter((s) => s.done.has(day));
+      const now = day === today();
+      const later = day > today();
+      const r = radius(did.length, shown.length, now ? 17 : 19, 10);
+      const inside =
+        did.length === 1
+          ? `<g transform="translate(22 22) scale(${Math.min(0.26, r * 0.02).toFixed(2)})">${GL[did[0].glyph]}</g>`
+          : did.length
+            ? text(22, 27, 15, did.length)
+            : '';
+      const art =
+        (now ? `<circle cx="22" cy="22" r="20.500" fill="none" stroke="${K}" stroke-width="2.500"/>` : '') +
+        (did.length
+          ? dot(22, 22, r, DID, 2.5)
+          : dot(22, 22, later ? 2 : 3, later ? '#d8cdb6' : QUIET)) +
+        inside;
+      const said = did.length ? did.map((s) => s.say).join(', ') : later ? 'still to come' : 'nothing marked done';
+      return `<li>${svg('0 0 44 44', '', art)}<small aria-hidden="true">${i + 1}</small><span class="hidden">${esc(`${dayName(day)}${now ? ', today' : ''}: ${said}`)}</span></li>`;
+    };
+    const heads = WEEKDAYS.map((name) => `<b>${name.slice(0, 2)}</b>`).join('');
+    return (
+      `<div class="panel cal"><div class="habit-heads" aria-hidden="true">${heads}</div><ol style="--first:${weekday(days[0]) + 1}">${days.map(cell).join('')}</ol>${fine('A bigger bubble means more got done. A small dot is only a day with nothing marked done.')}</div>` +
+      `<ul class="minis">${shown.map((s) => `<li>${badge(s.glyph, 88)}<div><b>${things(doneOn(days, s), 'day')}</b><span>${esc(s.say)}</span></div></li>`).join('')}</ul>`
+    );
+  }
+
+  /* ---------- twelve weeks ---------- */
+  /** All twelve fit across a phone, so nothing has to be scrolled to compare them. */
+  const COLUMN = 26;
+  const middle = (i) => COLUMN * (i + 0.5);
+  /** Seven days fill the column. Always out of seven, so a row means the same with one entry or a year. */
+  const weekBubble = (n, i) =>
+    n ? dot(middle(i), 13, radius(n, 7, 11.4, 7), DID, 2) + text(middle(i), 17.2, 12, n) : dot(middle(i), 13, 2.5, QUIET);
+  /** Each week's first day, and the month under it where a new one starts. */
+  const axis = (weeks) =>
+    weeks
+      .map(([start], i) => {
+        const [, date] = dayName(start).split(' ');
+        const turns = i === 0 || monthKey(start) !== monthKey(weeks[i - 1][0]);
+        return text(middle(i), 42, 12, date, 600) + (turns ? text(middle(i), 56, 12, dayName(start).slice(0, 3)) : '');
+      })
+      .join('');
+  function weeksOf(shown, weeks) {
+    const row = (s, at) => {
+      const counts = weeks.map((days) => doneOn(days, s));
+      const last = at === shown.length - 1;
+      const label = `${s.say}, days done in each of twelve weeks, oldest first: ${counts.join(', ')}`;
+      const art = counts.map(weekBubble).join('') + (last ? axis(weeks) : '');
+      const sum = counts.reduce((a, b) => a + b, 0);
+      return `<div class="strip habit-row"><div class="cap">${badge(s.glyph, 34)}<b>${esc(s.say)}</b><strong>${things(sum, 'day')}</strong></div>${svg(`0 0 ${COLUMN * WEEKS} ${last ? 60 : 26}`, label, art)}</div>`;
+    };
+    return `<h3>Twelve weeks</h3><div class="panel habit-rows">${shown.map(row).join('')}${fine('Each bubble is seven days, from the date at the bottom.')}</div>`;
+  }
+
+  /* ---------- the weekdays ---------- */
+  /**
+   * A row for each habit, because with a few of them something gets done nearly
+   * every day, and one row for anything at all comes out flat.
+   */
+  const weekdayCounts = (days, s) => WEEKDAYS.map((_, i) => doneOn(days.filter((day) => weekday(day) === i), s));
+  function weekdaysOf(shown, days) {
+    const row = (s, at) => {
+      const counts = weekdayCounts(days, s);
+      const top = Math.max(...counts);
+      const last = at === shown.length - 1;
+      const art = counts
+        .map((n, i) => {
+          const x = 44 * i + 22;
+          return (
+            (n
+              ? dot(x, 22, radius(n, WEEKS, 19, 8), n === top ? DID : PALE, 2.5) + text(x, 27, 14, n)
+              : dot(x, 22, 3, QUIET)) + (last ? text(x, 59, 14, WEEKDAYS[i].slice(0, 2)) : '')
+          );
+        })
+        .join('');
+      const label = `${s.say}, out of the last twelve of each day: ${WEEKDAYS.map((name, i) => `${name} ${counts[i]}`).join(', ')}`;
+      return `<div class="strip habit-row"><div class="cap">${badge(s.glyph, 34)}<b>${esc(s.say)}</b></div>${svg(`0 0 308 ${last ? 64 : 44}`, label, art)}</div>`;
+    };
+    return `<h3>Your days</h3><div class="panel habit-rows">${shown.map(row).join('')}${fine('How many of the last twelve of each. The fullest are darker.')}</div>`;
+  }
+
+  function draw(h, state) {
+    const habits = read(h);
+    if (!habits.some((s) => s.done.size)) return nothing();
+    const shown = habits.filter((_, i) => !state.hidden.includes(keyOf(habits, i)));
+    const picker = chips(habits, state.hidden);
+    if (!shown.length)
+      return { ...nothing(), body: `${picker}<p class="note">Everything is hidden. Show one to see its days.</p>` };
+    const key = monthKey(today()) - state.back;
+    const month = daysFrom(monthStart(key), (monthStart(key + 1) - monthStart(key)) / DAY);
+    const active = month.filter((day) => shown.some((s) => s.done.has(day)));
+    const recent = daysFrom(today() - (WEEKS * 7 - 1) * DAY, WEEKS * 7);
+    const weeks = Array.from({ length: WEEKS }, (_, i) => recent.slice(i * 7, i * 7 + 7));
+    const names = shown.map((s) => s.say);
+    return {
+      lead: leadOf(shown, month, key),
+      body:
+        picker +
+        stepper(monthName(key), `${things(active.length, 'day')} with something done`, state.back, 11) +
+        monthOf(shown, month) +
+        (recent.some((day) => shown.some((s) => s.done.has(day)))
+          ? weeksOf(shown, weeks) + weekdaysOf(shown, recent)
+          : `<h3>Twelve weeks</h3><div class="panel">${fine('Nothing marked done in these twelve weeks.')}</div>`),
+      numbers: [
+        {
+          title: `${monthName(key)}, days done`,
+          head: ['Habit', 'Days'],
+          rows: shown.map((s) => [s.say, doneOn(month, s)]),
+        },
+        {
+          title: `${monthName(key)}, day by day`,
+          head: ['Day', 'Done'],
+          rows: active.map((day) => [
+            dayName(day),
+            shown
+              .filter((s) => s.done.has(day))
+              .map((s) => s.say)
+              .join(', '),
+          ]),
+        },
+        {
+          title: 'Twelve weeks, days done',
+          head: ['Week', ...names],
+          rows: [...weeks]
+            .reverse()
+            .map((days) => [`${dayName(days[0])} to ${dayName(days[6])}`, ...shown.map((s) => doneOn(days, s))]),
+        },
+        {
+          title: `Your days, out of the last ${WEEKS} of each`,
+          head: ['Day', ...names],
+          rows: WEEKDAYS.map((name, i) => [name, ...shown.map((s) => weekdayCounts(recent, s)[i])]),
+        },
+      ].filter((table) => table.rows.length),
+    };
+  }
+
+  return {
+    tool: 'habit_show_history',
+    kind: 'days',
+    title: 'Your habits',
+    start: () => ({ hidden: [], back: 0 }),
+    draw,
+  };
+})();
+// Mood's history: big circles that drift, a week at a time, and twelve weeks side by
+// side under the hill. It counts and nothing more.
+PARTS.mood = (() => {
+  /** One feeling, big enough to read every shade inside it. */
+  function bigFeeling(item, x, y, r) {
+    const name = cut(item.name, 14);
+    const words = `${name} ${count(item.count)}`;
+    const shades = pack(list(item.shades), x, y + r * 0.3, r * 0.66)
+      .map(
+        (s) =>
+          `<circle cx="${n1(s.x)}" cy="${n1(s.y)}" r="${n1(s.r)}" fill="#fff" stroke="${K}" stroke-width="2.500"/>` +
+          text(s.x, s.y + 2, Math.min(26, s.r * 0.72), count(s.count)) +
+          text(
+            s.x,
+            s.y + s.r * 0.46,
+            Math.max(11, Math.min(17, (s.r * 3.1) / Math.max(String(s.name).length, 4))),
+            fit(s.name, s.r),
+            600,
+          ),
+      )
+      .join('');
+    return `<g role="img" aria-label="${esc(spoken(item))}">${sticker(x, y, r, wheelTint(item.name), r * 0.1)}${glyph(wheelFace(item.name), x - r * 0.42, y - r * 0.56, r / 210)}<text x="${n1(x - r * 0.18)}" y="${n1(y - r * 0.5)}" font-size="${n1(Math.min(r * 0.21, (r * 1.8) / words.length))}" font-weight="700" fill="${K}">${esc(words)}</text>${shades}</g>`;
+  }
+  /** The circles in a column that sways left and right, about two to a phone's screen. */
+  function drift(feelings) {
+    const top = Math.max(...feelings.map((item) => count(item.count)), 1);
+    let y = 66;
+    const placed = feelings.map((item, i) => {
+      const r = 104 + 54 * (count(item.count) / top);
+      y += r - (i ? 34 : 0);
+      const spot = { item, x: i % 2 ? 354 - r : r + 6, y, r };
+      y += r;
+      return spot;
+    });
+    const [first] = placed;
+    const body =
+      face('mood', first.x, first.y - first.r * 0.98, 1.3) +
+      placed.map((spot) => bigFeeling(spot.item, spot.x, spot.y, spot.r)).join('');
+    return `<div class="big"><svg viewBox="0 -44 360 ${n1(y + 74)}" role="group" aria-label="Feelings">${body}</svg></div>`;
+  }
+
+  /* ---------- the weeks side by side, under the hill ---------- */
+  const WORDS = 'no one two three four five six seven eight nine ten eleven twelve'.split(' ');
+  const inWords = (n) => WORDS[n] ?? String(n);
+  /** The feelings of one week that can be counted, each with a name to show. */
+  const countable = (items) =>
+    list(items)
+      .filter((item) => count(item.count) > 0)
+      .map((item) => ({ ...item, name: String(item.name ?? 'No name'), count: count(item.count) }));
+  const wheelOf = (wheel) => countable(wheel).map((item) => ({ ...item, shades: countable(item.shades) }));
+
+  /** This week comes from the dashboard itself; earlier ones arrive with the history. */
+  function weeksOf(h, data) {
+    const [newest, ...earlier] = list(h?.weeks);
+    const said = Number(String(data.main?.value ?? '').replaceAll(',', '') || NaN);
+    return [
+      {
+        name: 'This week',
+        short: 'This week',
+        checkins: data.empty ? 0 : count(Number.isFinite(said) ? said : newest?.checkins),
+        wheel: data.empty ? [] : wheelOf(data.wheel),
+      },
+      ...earlier.map((week) => {
+        const days = [week.start, week.end].map((at) => dayName(dayOf(at))).filter(Boolean);
+        return {
+          name: days.join(' to ') || 'An earlier week',
+          short: days[0] ?? 'No date',
+          checkins: count(week.checkins),
+          wheel: wheelOf(week.wheel),
+        };
+      }),
+    ];
+  }
+  /** Adds things up by name over all the weeks, the most named first. */
+  function tally(weeks, itemsOf) {
+    const all = new Map();
+    weeks.forEach((week, back) => {
+      for (const { key, count: n, ...item } of itemsOf(week)) {
+        const kept = all.get(key) ?? { ...item, total: 0, weeks: weeks.map(() => 0) };
+        kept.total += n;
+        kept.weeks[back] += n;
+        all.set(key, kept);
+      }
+    });
+    return [...all.values()].sort((a, b) => b.total - a.total);
+  }
+  const feelingsIn = (weeks) =>
+    tally(weeks, ({ wheel }) => wheel.map(({ name, count: n }) => ({ key: name, name, count: n })));
+  const shadesIn = (weeks) =>
+    tally(weeks, ({ wheel }) =>
+      wheel.flatMap((item) =>
+        item.shades.map(({ name, count: n }) => ({
+          key: JSON.stringify([item.name, name]),
+          name,
+          feeling: item.name,
+          count: n,
+        })),
+      ),
+    );
+
+  /** Counts, and nothing more: how many check-ins, and which feeling was named most. */
+  function counted(weeks, feelings) {
+    const sum = weeks.reduce((all, week) => all + week.checkins, 0);
+    const start = `${things(sum, 'check-in')} in ${inWords(weeks.length)} ${weeks.length === 1 ? 'week' : 'weeks'}.`;
+    if (!feelings.length) return start;
+    const most = feelings[0].total;
+    const top = feelings.filter((item) => item.total === most).map((item) => cut(item.name, 24));
+    const times = most === 1 ? 'once' : `${most} times`;
+    if (feelings.length === 1) return `${start} ${top[0]} came up ${times}.`;
+    if (most === 1) return `${start} Each feeling came up once.`;
+    if (top.length === 1) return `${start} ${top[0]} came up most, ${times}.`;
+    const many = inWords(top.length);
+    const names =
+      top.length > 3
+        ? `${many[0].toUpperCase()}${many.slice(1)} feelings`
+        : `${top.slice(0, -1).join(', ')} and ${top.at(-1)}`;
+    return `${start} ${names} came up most, ${times} each.`;
+  }
+
+  /** How many feelings get a row. The rest are in the numbers. */
+  const ROWS = 8;
+  /** A row for each main feeling and a bubble for each week, oldest on the left. */
+  function weekByWeek(weeks, feelings, back) {
+    if (!feelings.length) return '';
+    const shown = feelings.slice(0, ROWS);
+    const table = bubbleGrid(
+      shown.map((item) => ({
+        name: cut(item.name, 16),
+        art: svg('-37 -37 74 74', '', glyph(wheelFace(item.name), 0, 0, 1), 'width="28" height="28"'),
+        fill: wheelTint(item.name),
+        cells: [...item.weeks].reverse(),
+      })),
+      weeks
+        .map((week, i) => ({
+          name: `${week.name}, ${things(week.checkins, 'check-in')}`,
+          short: week.short,
+          to: i,
+        }))
+        .reverse(),
+      { set: 'back', picked: weeks.length - 1 - back },
+    );
+    const { name, checkins, wheel } = weeks[back];
+    const said = [...wheel]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, ROWS)
+      .map((item) => `${cut(item.name, 24)} ${item.count}`)
+      .join(', ');
+    const rest = feelings.length - shown.length;
+    return `<h3>Week by week</h3><div class="panel mood-weeks" style="--rows:${shown.length}">${table}<p class="mood-week"><b>${esc(name)}:</b> ${things(checkins, 'check-in')}.${said ? ` ${esc(said)}.` : ''}</p>${fine(`Press a week and the circles at the top move to it.${rest ? ` ${things(rest, 'more feeling is', 'more feelings are')} in the numbers.` : ''}`)}</div>`;
+  }
+
+  /** Where the bars stand, in a drawing as wide as the panel on a small phone. */
+  const BARS = { width: 298, height: 112, base: 90, tall: 68, wide: 17 };
+  /** Every week on one screen, so the bubbles can be read beside how often anything was written. */
+  function checkinBars(weeks, back) {
+    const top = Math.max(...weeks.map((week) => week.checkins));
+    const step = BARS.width / Math.max(weeks.length, 12);
+    const x = (i) => BARS.width - (i + 0.5) * step;
+    const bars = weeks
+      .map(({ checkins }, i) => {
+        if (!checkins) return `<circle cx="${n1(x(i))}" cy="${BARS.base - 4}" r="3" fill="${QUIET}"/>`;
+        const tall = Math.max(3, (checkins / top) * BARS.tall);
+        const size = Math.max(11, Math.min(13, 36 / String(checkins).length));
+        return (
+          `<rect x="${n1(x(i) - BARS.wide / 2)}" y="${n1(BARS.base - tall)}" width="${BARS.wide}" height="${n1(tall)}" rx="${n1(Math.min(6, tall / 2))}" fill="${i === back ? '#6b4c9a' : '#ddd3ec'}" stroke="${K}" stroke-width="2"/>` +
+          text(x(i), BARS.base - tall - 5, size, checkins)
+        );
+      })
+      .join('');
+    const under = (at, anchor, words) =>
+      `<text x="${at}" y="107" font-size="12" font-weight="600" fill="${SOFT}" text-anchor="${anchor}">${esc(words)}</text>`;
+    const ends =
+      under(BARS.width, 'end', 'This week') +
+      (weeks.length > 4 ? under(n1(x(weeks.length - 1) - BARS.wide / 2), 'start', weeks.at(-1).short) : '');
+    const { name, checkins } = weeks[back];
+    const label = `Check-ins each week, from 0 to ${top}. ${name}: ${checkins}.`;
+    return `<h3>Check-ins each week</h3><div class="panel mood-bars">${svg(`0 0 ${BARS.width} ${BARS.height}`, label, bars + ends)}${weeks.length > 1 ? fine(`The dark one is ${back ? esc(name) : 'this week'}.`) : ''}</div>`;
+  }
+
+  /** The words named most, as bubbles, each with the face of the feeling it belongs to. */
+  function wordBubbles(shades) {
+    if (!shades.length) return '';
+    const shown = shades.slice(0, 6);
+    const items = shown
+      .map(({ name, feeling, total }) => {
+        const r = radius(total, shown[0].total, 40, 15);
+        const off = r * 0.75 + 6;
+        const size = Math.max(11, Math.min(r * 0.95, (r * 2.6) / String(total).length));
+        const art =
+          `<circle cx="48" cy="50" r="${n1(r)}" fill="${wheelTint(feeling)}" stroke="${K}" stroke-width="2.500"/>` +
+          text(48, 50 + size * 0.34, size, total) +
+          glyph(wheelFace(feeling), n1(48 + off), n1(50 - off), 0.3);
+        return `<li>${svg('0 0 96 96', '', art)}<b>${esc(cut(name, 24))}</b><small>${esc(cut(feeling, 24))}</small><span class="hidden">${things(total, 'time')}</span></li>`;
+      })
+      .join('');
+    const rest = shades.length - shown.length;
+    return `<h3>Words that came up</h3><div class="panel"><ol class="mood-words">${items}</ol>${rest ? fine(`${things(rest, 'more word is', 'more words are')} in the numbers.`) : ''}</div>`;
+  }
+
+  const numbersIn = (weeks, feelings, shades) => [
+    {
+      title: 'Week by week',
+      head: ['Week', 'Check-ins', ...feelings.map((item) => cut(item.name, 40))],
+      rows: weeks.map((week, i) => [week.name, week.checkins, ...feelings.map((item) => item.weeks[i])]),
+    },
+    {
+      title: 'Every word',
+      head: ['Word', 'Feeling', 'Times'],
+      rows: shades.map((item) => [cut(item.name, 40), cut(item.feeling, 40), item.total]),
+    },
+  ];
+
+  function draw(h, state, { colors, data }) {
+    const weeks = weeksOf(h, data);
+    const back = Math.min(state.back, weeks.length - 1);
+    const picked = weeks[back];
+    const circles = [...picked.wheel].sort((a, b) => b.count - a.count).slice(0, 12);
+    const words =
+      back === 0 && data.main && !data.empty
+        ? `${data.main.value} ${data.main.label}`
+        : things(picked.checkins, 'check-in');
+    const head =
+      weeks.length > 1
+        ? stepper(picked.name, words, back, weeks.length - 1)
+        : `<div class="steps"><p><b>${picked.name}</b><span>${esc(words)}</span></p></div>`;
+    const sky = head + (circles.length ? drift(circles) : hero('mood', colors, null));
+    if (!h) return { sky, lead: '', body: '', numbers: [] };
+    const feelings = feelingsIn(weeks);
+    if (!feelings.length && !weeks.some((week) => week.checkins)) return { ...nothing(), sky };
+    const shades = shadesIn(weeks);
+    return {
+      sky,
+      lead: counted(weeks, feelings),
+      body: weekByWeek(weeks, feelings, back) + checkinBars(weeks, back) + wordBubbles(shades),
+      numbers: numbersIn(weeks, feelings, shades),
+    };
+  }
+
+  return {
+    tool: 'mood_show_history',
+    kind: 'weeks',
+    title: 'Twelve weeks',
+    start: () => ({ back: 0 }),
+    draw,
+  };
+})();
+// Gumption's history: nerves before and after, ask by ask and on average, then
+// the asks of each month and every one by name. What people answered isn't here.
+PARTS.gumption = (() => {
+  const STEPS = { easy: 'step1', medium: 'step2', hard: 'step3' };
+  const FILLS = { easy: '#bfe0a0', medium: '#f7dd8c', hard: '#f3b3ab' };
+  const LEVELS = Object.keys(STEPS);
+  const stepOf = (name) => (Object.hasOwn(STEPS, String(name)) ? STEPS[name] : 'other');
+  const hardness = (level) => (level < 3 ? 'easy' : level < 4 ? 'medium' : 'hard');
+  const rated = (item) => Number.isFinite(item.before) && Number.isFinite(item.after);
+  const capital = (name) => `${String(name).charAt(0).toUpperCase()}${String(name).slice(1)}`;
+  const score = (value) => amount(n1(value));
+  /** "Dec 9", with the year once it is not this one. */
+  const dated = (day) => {
+    const year = new Date(day).getUTCFullYear();
+    return dayName(day) + (Number.isFinite(day) && year !== new Date(today()).getUTCFullYear() ? `, ${year}` : '');
+  };
+  const word = (x, y, size, value, { fill = SOFT, weight = 600, anchor = 'middle', extra = '' } = {}) =>
+    `<text x="${n1(x)}" y="${n1(y)}" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="${anchor}" ${extra}>${esc(value)}</text>`;
+
+  /* ---------- nerves, on one scale of 0 to 4 for both drawings ---------- */
+  const WIDE = 296; // the drawings' width
+  const [ZERO, POINT] = [96, 44]; // where 0 sits, and how far one step of nerves is
+  const NAMES = 72; // what the names take on the left, where the averages have words
+  const RED = '#b5362e';
+  const across = (value) => ZERO + Math.min(4, Math.max(0, value)) * POINT;
+  const grid = (top, bottom) =>
+    `<path d="${[0, 1, 2, 3, 4].map((v) => `M${across(v)} ${top}V${bottom}`).join('')}" stroke="#e3dac7" stroke-width="1.500"/>`;
+  /** A worried face where the nerves began and a calm one where they ended up. */
+  function change({ before, after }, y, size) {
+    let [from, to] = [across(before), across(after)];
+    // Two faces on one spot move just apart, so both can be seen.
+    const least = 36 * size * 1.1;
+    if (Math.abs(from - to) < least) {
+      const [middle, way] = [(from + to) / 2, after > before ? -1 : 1];
+      [from, to] = [middle + (way * least) / 2, middle - (way * least) / 2];
+    }
+    const one = (name, picture, x) =>
+      `<g data-face="${name}" transform="translate(${n1(x)} ${y}) scale(${size})">${GL[picture]}</g>`;
+    return {
+      from,
+      to,
+      art:
+        `<path d="M${n1(from)} ${y}H${n1(to)}" stroke="${RED}" stroke-width="5"/>` +
+        one('before', 'afraid', from) +
+        one('after', 'calm', to),
+    };
+  }
+  function askByAsk(asks) {
+    // A few asks have room for bigger faces.
+    const [tall, size] = asks.length > 8 ? [26, 0.34] : [36, 0.42];
+    const height = 24 + asks.length * tall;
+    const lines = asks
+      .map((ask, i) => {
+        const y = 24 + (i + 0.5) * tall;
+        const name = hardness(count(ask.level));
+        const month = monthKey(ask.day);
+        const turn = !i || monthKey(asks[i - 1].day) !== month;
+        return (
+          `<g data-row="${name}" data-from="${score(ask.before)}" data-to="${score(ask.after)}">` +
+          (turn ? word(0, y + 4, 13, MONTHS[month % 12].slice(0, 3), { anchor: 'start' }) : '') +
+          glyph(STEPS[name], 53, y - size * 8, size * 0.72) +
+          `${change(ask, y, size).art}</g>`
+        );
+      })
+      .join('');
+    const said = (ask) => `from ${score(ask.before)} to ${score(ask.after)}`;
+    const label =
+      asks.length === 1
+        ? `Nerves on your one rated ask, ${said(asks[0])}, out of 4`
+        : `Nerves before and after each of your newest ${asks.length} rated asks, ${said(asks.at(-1))} on the oldest and ${said(asks[0])} on the newest, out of 4`;
+    const marks = [0, 1, 2, 3, 4].map((v) => word(across(v), 13, 13, v, { extra: 'data-mark' })).join('');
+    return svg(`0 0 ${WIDE} ${height}`, label, marks + grid(20, height) + lines, 'data-chart="asks"');
+  }
+  const picture = (name) => svg('-42 -42 84 84', '', GL[name], 'width="26" height="26"');
+  const KEY =
+    `<ul class="key"><li>${picture('afraid')}Before</li><li>${picture('calm')}After</li></ul>` +
+    `<ul class="key">${LEVELS.map((name) => `<li>${picture(STEPS[name])}${capital(name)}</li>`).join('')}</ul>`;
+
+  /** One level's averages. Its drawing is the right part of the one above, so the scales line up. */
+  function average(level) {
+    const who = `<b class="who">${picture(stepOf(level.name))}${esc(capital(level.name))}</b>`;
+    if (!rated(level)) return `<li>${who}<span class="grow">Not rated yet</span></li>`;
+    const { from, to, art } = change(level, 38, 0.42);
+    // Two numbers over faces that are close still need their own room.
+    const push = Math.max(0, 28 - Math.abs(from - to)) / 2;
+    const way = from < to ? -1 : 1;
+    const value = (x, words) => word(x, 16, 14, words, { fill: K, weight: 700 });
+    const label = `${capital(level.name)} asks: nerves ${score(level.before)} before and ${score(level.after)} after, out of 4`;
+    return `<li>${who}${svg(
+      `${NAMES} 0 ${WIDE - NAMES} 58`,
+      label,
+      grid(24, 54) + art + value(from + way * push, score(level.before)) + value(to - way * push, score(level.after)),
+    )}</li>`;
+  }
+
+  /* ---------- the asks of each month ---------- */
+  /** Every month from the first ask to this one, oldest first and thirteen at most. */
+  function monthsOf(asks) {
+    const keys = asks.map((ask) => monthKey(ask.day)).filter(Number.isFinite);
+    const now = monthKey(today());
+    const last = keys.includes(now + 1) ? now + 1 : now;
+    const held = keys.filter((key) => key <= last && key > last - 13);
+    if (!held.length) return [];
+    const first = Math.min(...held);
+    return Array.from({ length: last - first + 1 }, (_, i) => {
+      const kept = asks.filter((ask) => monthKey(ask.day) === first + i);
+      const counts = LEVELS.map((name) => kept.filter((ask) => hardness(count(ask.level)) === name).length);
+      return { key: first + i, counts, all: kept.length };
+    });
+  }
+  function monthBubbles(months) {
+    const [left, right] = [52, 292];
+    const wide = Math.min(48, (right - left) / months.length);
+    const most = Math.max(...months.flatMap((m) => m.counts));
+    // The hardest asks go on top, up the steps.
+    const high = (i) => 24 + (LEVELS.length - 1 - i) * 46;
+    const names = LEVELS.map(
+      (name, i) =>
+        glyph(STEPS[name], 23, high(i) - 7, 0.3) + word(23, high(i) + 17, 12, capital(name), { fill: K }),
+    ).join('');
+    const columns = months
+      .map(({ key, counts, all }, i) => {
+        const x = left + (i + 0.5) * wide;
+        const dots = counts
+          .map((n, level) => {
+            if (!n) return `<circle data-none cx="${n1(x)}" cy="${high(level)}" r="2" fill="#94886d"/>`;
+            const r = radius(n, most, Math.min(20, wide / 2 - 1));
+            const fits = r >= 8 + String(n).length * 2;
+            return (
+              `<circle data-level="${LEVELS[level]}" cx="${n1(x)}" cy="${high(level)}" r="${n1(r)}" fill="${FILLS[LEVELS[level]]}" stroke="${K}" stroke-width="${wide < 30 ? 1.5 : 2}"/>` +
+              (fits ? word(x, high(level) + 5, 14, n, { fill: K, weight: 700 }) : '')
+            );
+          })
+          .join('');
+        // Narrow months take turns with their names, and this month always has its own.
+        const named = wide >= 30 || (months.length - 1 - i) % 2 === 0;
+        return (
+          `<g data-month="${key}">${dots}` +
+          word(x, 158, 13, all, { fill: K, weight: 700 }) +
+          (named ? word(x, 176, 13, MONTHS[key % 12].slice(0, 3)) : '') +
+          '</g>'
+        );
+      })
+      .join('');
+    const sum = months.reduce((total, { all }) => total + all, 0);
+    return svg(
+      `0 0 ${WIDE} 182`,
+      `Asks in each month by how hard they were, ${sum} in all`,
+      names + word(23, 158, 13, 'All', { fill: K }) + columns,
+      'data-chart="months"',
+    );
+  }
+
+  /* ---------- in words ---------- */
+  /** The averages over every rated ask. The levels also count the ones too old to be listed. */
+  function overall(asks, levels) {
+    const mean = (items, key, weight) =>
+      items.reduce((sum, item) => sum + item[key] * weight(item), 0) /
+      items.reduce((sum, item) => sum + weight(item), 0);
+    const listed = asks.filter(rated);
+    const counted = levels.filter((level) => rated(level) && count(level.rated));
+    const all = counted.reduce((sum, level) => sum + count(level.rated), 0);
+    const [items, weight, n] =
+      all > listed.length ? [counted, (level) => count(level.rated), all] : [listed, () => 1, listed.length];
+    return n ? { n, before: score(mean(items, 'before', weight)), after: score(mean(items, 'after', weight)) } : null;
+  }
+  function leadOf(h, asks, levels) {
+    const total = Math.max(count(h.total), asks.length);
+    const nerves = overall(asks, levels);
+    if (!nerves) return `You’ve written down ${things(total, 'ask')}.`;
+    const { n, before, after } = nerves;
+    const noun = total > n ? 'rated ask' : 'ask';
+    if (n === 1)
+      return before === after
+        ? `Nerves were ${before} before and after your one ${noun}.`
+        : `Nerves went from ${before} to ${after} on your one ${noun}.`;
+    return before === after
+      ? `Nerves were ${before} before and after on average, over ${n} ${noun}s.`
+      : `Nerves went from ${before} to ${after} on average, over ${n} ${noun}s.`;
+  }
   const one = (ask) => {
     const hard = hardness(count(ask.level));
     const end = rated(ask)
-      ? `<span class="end"><span class="hidden">Nerves before and after:</span>${ask.before} → ${ask.after}</span>`
+      ? `<span class="end"><span class="hidden">Nerves before and after:</span>${score(ask.before)} → ${score(ask.after)}</span>`
       : '<span class="end">not rated</span>';
-    return row(badge(HARD[hard], 38), ask.title, [dayName(ask.day), hard].filter(Boolean).join(', '), end);
+    return row(badge(STEPS[hard], 38), ask.title, [dayName(ask.day), hard].filter(Boolean).join(', '), end);
   };
-  return (
-    `<h3>Nerves, before and after</h3><div class="panel nerves"><ul>${levels.map(nerves).join('')}</ul>${fine('Your own ratings, 0 to 4, averaged. Asks you didn’t rate are left out.')}</div>` +
-    monthLists(byMonth(asks), one) +
-    moreThan(h, asks.length)
-  );
-}
+  function draw(h) {
+    const asks = list(h.asks);
+    if (!asks.length) return nothing();
+    const levels = list(h.levels);
+    const placed = asks
+      .map((ask) => ({ ...ask, day: dayOf(ask.at) }))
+      .filter((ask) => Number.isFinite(ask.day))
+      .sort((a, b) => b.day - a.day);
+    const every = placed.filter(rated);
+    const newest = every.slice(0, 20);
+    const whole = wholeFrom(h, asks);
+    const months = monthsOf(placed.filter((ask) => monthKey(ask.day) >= whole));
+    const which = every.length > 20 ? 'Your newest 20 rated asks' : 'Your rated asks';
+    const nerves = newest.length
+      ? `${KEY}${askByAsk(newest)}${fine(`${which}, the latest on top. Nerves go from 0 to 4.`)}`
+      : fine('Rate your nerves before and after an ask, and it shows up here.');
+    const numbers = [
+      newest.length && {
+        title: 'Nerves, ask by ask',
+        head: ['Ask', 'Day', 'How hard', 'Before', 'After'],
+        rows: newest.map((ask) => [
+          ask.title ?? 'An ask',
+          dated(ask.day),
+          hardness(count(ask.level)),
+          score(ask.before),
+          score(ask.after),
+        ]),
+      },
+      levels.length && {
+        title: 'Nerves on average',
+        head: ['How hard', 'Asks', 'Rated', 'Before', 'After'],
+        rows: levels.map((level) => [
+          capital(level.name),
+          count(level.count),
+          count(level.rated),
+          ...(rated(level) ? [score(level.before), score(level.after)] : [undefined, undefined]),
+        ]),
+      },
+      months.length && {
+        title: 'Asks by month',
+        head: ['Month', ...LEVELS.map(capital), 'All'],
+        rows: [...months].reverse().map(({ key, counts, all }) => [monthName(key), ...counts, all]),
+      },
+    ].filter(Boolean);
+    return {
+      lead: leadOf(h, asks, levels),
+      numbers,
+      body:
+        `<h3>Nerves, ask by ask</h3><div class="panel gumption-chart">${nerves}</div>` +
+        (levels.length
+          ? `<h3>Nerves on average</h3><div class="panel gumption-average"><ul>${levels.map(average).join('')}</ul></div>`
+          : '') +
+        (months.length
+          ? `<h3>Asks by month</h3><div class="panel gumption-chart">${monthBubbles(months)}${fine(`${whole ? 'From your newest asks. ' : ''}A bigger bubble is more asks.`)}</div>`
+          : '') +
+        monthLists(byMonth(asks), one) +
+        moreThan(h, asks.length),
+    };
+  }
 
-/* ---------- Freedom and Shoppin': what is behind them ---------- */
-function momentsPart(h, state, { colors }) {
-  const months = byMonth(list(h.moments));
-  if (!months.length) return NOTHING;
-  const open = Math.min(state.month, months.length - 1);
-  const pick = ({ name, key, items }, i) => {
-    const art =
-      sticker(50, 48, 42, i === open ? '#fff' : colors.bubble) +
-      glyph('bird', 50, 40, 0.42) +
-      text(50, 76, 24, items.length);
-    const short = key < 0 ? 'No date' : monthName(key, 3);
-    return `<li><button data-month="${i}" aria-pressed="${i === open}" aria-label="${esc(name)}, ${items.length} completed">${svg('0 0 100 100', '', art)}<b>${esc(short)}</b></button></li>`;
+  return {
+    tool: 'gumption_show_history',
+    kind: 'asks',
+    title: 'Asks you’ve made',
+    start: () => ({}),
+    draw,
   };
-  const one = (moment) =>
-    row(
-      check(true),
-      moment.title,
-      Number.isNaN(moment.day) ? 'Completed' : `Completed ${dayName(moment.day)}`,
+})();
+// Freedom's history: a year of completed moments as a path of months, the picked
+// month's list under it, and a line that climbs by one for each moment.
+PARTS.freedom = (() => {
+  const TRAIL = '#8a7f69'; // 3:1 on the cream panel, and quieter than the bubbles
+  const CLIMB = '#1f7272';
+  const [UNDATED, EARLIER] = [-1, 0]; // set beside month keys, which are far bigger
+  const ACROSS = 4;
+  const CELL = { width: 74, height: 86, middle: 38, most: 25 };
+  const FOLD = 10;
+
+  /** Where a stop sits: every second line runs back, so the path never jumps. */
+  const spot = (i) => {
+    const line = Math.floor(i / ACROSS);
+    const along = i % ACROSS;
+    return { line, along: line % 2 ? ACROSS - 1 - along : along };
+  };
+
+  /** Sorts the moments into the path's months, what came before it, and those with no date. */
+  function sorted(h) {
+    const now = monthKey(today());
+    const groups = byMonth(list(h.moments));
+    const undated = groups.find(({ key }) => key < 0)?.items ?? [];
+    const dated = groups.filter(({ key }) => key >= 0);
+    const kept = list(h.moments).length;
+    const whole = wholeFrom(h, list(h.moments));
+    const first = Math.max(now - 11, whole);
+    const within = (from, to) =>
+      dated
+        .filter(({ key }) => key >= from && key <= to)
+        .flatMap(({ items }) => items)
+        .sort((a, b) => b.day - a.day);
+    const path = Array.from({ length: now - first + 1 }, (_, i) => {
+      const key = first + i;
+      // A date from a clock that runs ahead belongs to this month.
+      return { key, name: monthName(key), items: within(key, key === now ? Infinity : key) };
+    });
+    const before = dated.filter(({ key }) => key < first);
+    const earlier = before.length
+      ? [{ key: EARLIER, name: before.length === 1 ? before[0].name : 'Earlier', items: within(0, first - 1) }]
+      : [];
+    const none = undated.length ? [{ key: UNDATED, name: 'No date kept', items: undated }] : [];
+    return { path, earlier, none, full: whole > 0, dated: kept - undated.length, total: Math.max(count(h.total), kept) };
+  }
+
+  const pressed = ({ key, name, items }, open) =>
+    `data-set="month" data-to="${key}" aria-pressed="${key === open}" aria-label="${esc(name)}, ${items.length} completed"`;
+
+  /** The path: one stop for each month, on a line that winds down the panel. */
+  function trail(path, open, fill) {
+    const { width, height, middle, most } = CELL;
+    const top = Math.max(2, ...path.map(({ items }) => items.length));
+    const at = (i) => {
+      const { line, along } = spot(i);
+      return [along * width + width / 2, line * height + middle];
+    };
+    const way = path.map((_, i) => {
+      const [x, y] = at(i);
+      if (!i) return `M${x} ${y}`;
+      if (i % ACROSS) return `L${x} ${y}`;
+      const out = x + (x > width * 2 ? 41 : -41);
+      return `C${out} ${y - height} ${out} ${y} ${x} ${y}`;
+    });
+    const tall = Math.ceil(path.length / ACROSS) * height;
+    const line = svg(
+      `0 0 ${ACROSS * width} ${tall}`,
+      '',
+      `<path d="${way.join('')}" fill="none" stroke="${TRAIL}" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 9"/>`,
+      'class="trail"',
     );
-  return `<ul class="minis months">${months.map(pick).join('')}</ul>${monthLists([months[open]], one)}${moreThan(h, list(h.moments).length)}`;
-}
-function decidedPart(h, state, { colors }) {
-  const items = list(h.items);
-  if (!items.length) return NOTHING;
-  const sums = [
-    ['leaf', count(h.sums?.let_go), 'let go'],
-    ['bag', count(h.sums?.put_away), 'put away'],
-  ];
-  const one = (item) => {
-    const gone = item.how === 'let go';
-    return row(badge(gone ? 'leaf' : 'bag', 38), item.title, gone ? 'Let go' : 'Put away');
+    const stop = (month, i) => {
+      const { items, key, name } = month;
+      const r = radius(items.length, top, most, 11);
+      const art = items.length
+        ? (key === open
+            ? `<circle class="ring" cx="37" cy="${middle}" r="${n1(r + 5.5)}" fill="${C}" stroke="${K}" stroke-width="3"/>`
+            : '') +
+          `<circle cx="37" cy="${middle}" r="${n1(r)}" fill="${fill}" stroke="${K}" stroke-width="2.500"/>` +
+          text(37, middle + Math.min(20, Math.max(14, r * 0.8)) * 0.35, Math.min(20, Math.max(14, r * 0.8)), items.length)
+        : `<circle cx="37" cy="${middle}" r="6" fill="${SOFT}" stroke="${C}" stroke-width="4"/>`;
+      const label = text(37, 82, 13.5, MONTHS[key % 12].slice(0, 3), key === open ? 700 : 600);
+      const drawing = svg(`0 0 ${width} ${height}`, '', art + label);
+      const { line: down, along } = spot(i);
+      return `<li style="grid-area:${down + 1}/${along + 1}">${
+        items.length
+          ? `<button ${pressed(month, open)}>${drawing}</button>`
+          : `${drawing}<span class="hidden">${esc(name)}: nothing written down</span>`
+      }</li>`;
+    };
+    return `<div class="freedom-path">${line}<ol>${path.map(stop).join('')}</ol></div>`;
+  }
+
+  /** The moments that have no place on the path. */
+  const others = (groups, open) =>
+    groups.length
+      ? `<div class="freedom-other">${groups.map((group) => `<button ${pressed(group, open)}>${esc(group.name)}<b>${group.items.length}</b></button>`).join('')}</div>`
+      : '';
+
+  /** How they add up: a line from what came before the path to every dated moment. */
+  function climb(path, earlier, undated, fill) {
+    const [left, right, floor, roof] = [10, 232, 122, 44];
+    const days = path.flatMap(({ items }) => items.map(({ day }) => Math.min(day, today()))).sort((a, b) => a - b);
+    const total = earlier + days.length;
+    const start = monthStart(path[0].key);
+    const end = today() + DAY;
+    const x = (day) => n1(left + ((day - start) / (end - start)) * (right - left));
+    const y = (n) => n1(floor - (n / total) * (floor - roof));
+    const steps = [...new Set(days)]
+      .map((day) => `H${x(day)}V${y(earlier + days.filter((other) => other <= day).length)}`)
+      .join('');
+    const line = `M${left} ${y(earlier)}${steps}H${right}`;
+    const quiet = (at, value, size = 12, down = 142) =>
+      text(at, down, size, value, 600).replace(`fill="${K}"`, `fill="${SOFT}"`);
+    const names = path
+      .map(({ key }, i) => [(x(monthStart(key)) + x(Math.min(end, monthStart(key + 1)))) / 2, key, i])
+      .filter(([at, , i]) => i % 3 === 0 && at >= 11 && at <= 200)
+      .map(([at, key]) => quiet(Math.max(20, at), MONTHS[key % 12].slice(0, 3)))
+      .join('');
+    const art =
+      `<path d="${line}V${floor}H${left}Z" fill="${fill}"/>` +
+      `<path d="M${left} ${floor}H${right}" stroke="${TRAIL}" stroke-width="2" stroke-linecap="round"/>` +
+      `<path class="climb" d="${line}" fill="none" stroke="${CLIMB}" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/>` +
+      glyph('bird', right - 6, roof - 16, 0.48) +
+      text(right + 34, roof + 12, 24, total) +
+      quiet(right + 34, 'so far', 13, roof + 28) +
+      names +
+      quiet(right, 'Today');
+    const label = `Completed moments adding up, from ${earlier} at the start of ${path[0].name} to ${total} today`;
+    const left_out = undated
+      ? ` ${undated === 1 ? '1 has no date, so it isn’t' : `${undated} have no date, so they aren’t`} on this line.`
+      : '';
+    return `<h3>How they add up</h3><div class="panel freedom-climb">${svg('0 0 296 150', label, art)}${fine(`Up by one for each moment.${left_out}`)}</div>`;
+  }
+
+  /** The picked month's titles, with the rest of a long one in a drawer. */
+  function titles({ name, items }) {
+    const one = (moment) =>
+      row(`${check(true)}<span class="hidden">Completed</span>`, moment.title, dayName(moment.day));
+    const cutAt = items.length > FOLD + 2 ? FOLD : items.length;
+    const rest = items.slice(cutAt);
+    const drawer = rest.length
+      ? `<details><summary>${rest.length} more</summary><ul>${rest.map(one).join('')}</ul></details>`
+      : '';
+    return `<h3>${esc(name)}</h3><div class="panel"><ul>${items.slice(0, cutAt).map(one).join('')}</ul>${drawer}</div>`;
+  }
+
+  function draw(h, state, { colors }) {
+    if (!list(h.moments).length) return nothing();
+    const { path, earlier, none, full, dated, total } = sorted(h);
+    const onPath = path.reduce((sum, { items }) => sum + items.length, 0);
+    const groups = [...path].reverse().concat(earlier, none).filter(({ items }) => items.length);
+    const open = groups.find(({ key }) => key === state.month) ?? groups[0];
+    const year =
+      (onPath ? trail(path, open.key, colors.bubble) : '') +
+      (onPath || groups.length > 1 ? others([...earlier, ...none], open.key) : '');
+    // The ones too old to be listed still count toward the sum.
+    let sum = full ? total - dated : 0;
+    const before = sum + (earlier[0]?.items.length ?? 0);
+    const lines = [...earlier, ...path].map(({ name, items }) => [name, items.length, (sum += items.length)]);
+    return {
+      lead: dated
+        ? `${full ? 'At least ' : ''}${things(dated, 'moment')} completed in the past year.`
+        : `${things(total, 'moment')} completed.`,
+      body:
+        (year ? `<h3>A year of moments</h3><div class="panel">${year}</div>` : '') +
+        titles(open) +
+        // Two or three steps say no more than the path does.
+        (onPath > 3 ? climb(path, before, none[0]?.items.length ?? 0, colors.bubble) : '') +
+        moreThan(h, list(h.moments).length),
+      numbers: [
+        {
+          title: 'Moments completed',
+          head: ['Month', 'Completed', 'So far'],
+          rows: [
+            ...(dated ? lines : []),
+            ...none.map(({ name, items }) => [name, items.length, null]),
+          ],
+        },
+      ],
+    };
+  }
+
+  return {
+    tool: 'freedom_show_history',
+    kind: 'moments',
+    title: 'Completed',
+    start: () => ({ month: null }),
+    draw,
   };
-  return (
-    `<ul class="minis two">${sums.map(([art, n, name]) => `<li>${badge(art, 88, colors.bubble)}<div><b>${n}</b><span>${name}</span></div></li>`).join('')}</ul>` +
-    monthLists(byMonth(items), one) +
-    moreThan(h, items.length) +
-    '<p class="note">Grouped by the month each one last changed.</p>'
-  );
-}
+})();
+// Shoppin's history: a tag for each thing decided, let go above a line and put
+// away below it, a column for each month. It counts decisions, never money.
+PARTS.shoppin = (() => {
+  const SIDES = {
+    up: { id: 'let-go', art: 'leaf', word: 'Let go', fill: '#dcefc8' },
+    down: { id: 'put-away', art: 'bag', word: 'Put away', fill: '#fbdcc0' },
+  };
+  /** A year touches 13 months at most. Seven side by side are still 44 wide on a small phone. */
+  const YEAR = 13;
+  const ACROSS = 7;
+  /** After this many tags a side ends in a number. */
+  const MOST = 6;
+  /** Heights in a column: a tag with its gap, half the month's name, and the number. */
+  const TAG = 19;
+  const HALF = 12;
+  const MORE = 18;
+  const letGo = (item) => item.how === 'let go';
+  const none = (n) => (n > 0 ? n : 'none');
+  const split = (items) => {
+    const up = items.filter(letGo).length;
+    return { up, down: items.length - up };
+  };
 
-/* ---------- Mood: big circles that drift ---------- */
-/** One feeling, big enough to read every shade inside it. */
-function bigFeeling(item, x, y, r) {
-  const name = cut(item.name, 14);
-  const words = `${name} ${count(item.count)}`;
-  const shades = pack(list(item.shades), x, y + r * 0.3, r * 0.66)
-    .map(
-      (s) =>
-        `<circle cx="${n1(s.x)}" cy="${n1(s.y)}" r="${n1(s.r)}" fill="#fff" stroke="${K}" stroke-width="2.500"/>` +
-        text(s.x, s.y + 2, Math.min(26, s.r * 0.72), count(s.count)) +
-        text(
-          s.x,
-          s.y + s.r * 0.46,
-          Math.max(11, Math.min(17, (s.r * 3.1) / Math.max(String(s.name).length, 4))),
-          fit(s.name, s.r),
-          600,
-        ),
-    )
-    .join('');
-  return `<g role="img" aria-label="${esc(spoken(item))}">${sticker(x, y, r, wheelTint(item.name), r * 0.1)}${glyph(wheelFace(item.name), x - r * 0.42, y - r * 0.56, r / 210)}<text x="${n1(x - r * 0.18)}" y="${n1(y - r * 0.5)}" font-size="${n1(Math.min(r * 0.21, (r * 1.8) / words.length))}" font-weight="700" fill="${K}">${esc(words)}</text>${shades}</g>`;
-}
-/** The circles in a column that sways left and right, about two to a phone's screen. */
-function drift(feelings) {
-  const top = Math.max(...feelings.map((item) => count(item.count)), 1);
-  let y = 66;
-  const placed = feelings.map((item, i) => {
-    const r = 104 + 54 * (count(item.count) / top);
-    y += r - (i ? 34 : 0);
-    const spot = { item, x: i % 2 ? 354 - r : r + 6, y, r };
-    y += r;
-    return spot;
-  });
-  const [first] = placed;
-  const body =
-    face('mood', first.x, first.y - first.r * 0.98, 1.3) +
-    placed.map((spot) => bigFeeling(spot.item, spot.x, spot.y, spot.r)).join('');
-  return `<div class="big"><svg viewBox="0 -44 360 ${n1(y + 74)}" role="group" aria-label="Feelings">${body}</svg></div>`;
-}
-/** This week comes from the dashboard itself; earlier ones arrive with the history. */
-function weeksPart(data, h, state, { colors }) {
-  const first = { wheel: data.empty ? [] : data.wheel, name: 'This week' };
-  const earlier = list(h?.weeks)
-    .slice(1)
-    .map((week) => ({
-      ...week,
-      name:
-        [week.start, week.end]
-          .map((at) => dayName(dayOf(at)))
-          .filter(Boolean)
-          .join(' to ') || 'An earlier week',
-    }));
-  const weeks = [first, ...earlier];
-  const back = Math.min(state.back, weeks.length - 1);
-  const feelings = list(weeks[back].wheel)
-    .sort((a, b) => count(b.count) - count(a.count))
-    .slice(0, 12);
-  const words =
-    back === 0 && data.main && !data.empty
-      ? `${data.main.value} ${data.main.label}`
-      : things(count(weeks[back].checkins), 'check-in');
-  const head = earlier.length
-    ? stepper(weeks[back].name, words, back, weeks.length - 1)
-    : `<div class="steps"><p><b>${weeks[back].name}</b><span>${esc(words)}</span></p></div>`;
-  return head + (feelings.length ? drift(feelings) : hero('mood', colors, null));
-}
+  /** One price tag, hung with its top at y. */
+  const tag = ({ id, art, fill }, y) =>
+    `<g data-tag="${id}" transform="translate(0 ${y})"><path d="M4 8.500L11 0H38Q40 0 40 2V15Q40 17 38 17H11Z" fill="${fill}" stroke="${K}" stroke-width="2" stroke-linejoin="round"/><circle cx="11.500" cy="8.500" r="1.800" fill="${K}"/>${glyph(art, 27, 8.5, 0.18)}</g>`;
+  /** How far a line of months reaches up and down, the same for each of its columns. */
+  const reach = (line) => {
+    const [up, down] = ['up', 'down'].map((side) => {
+      const top = Math.max(...line.map((month) => month[side]), 1);
+      return Math.min(top, MOST) * TAG + (top > MOST ? MORE : 0);
+    });
+    return { axis: 3 + up + HALF, height: 3 + up + 2 * HALF + down + 3 };
+  };
+  function column({ key, up, down, items }, { axis, height }, picked) {
+    const stack = (n, at) => Array.from({ length: Math.min(n, MOST) }, (_, i) => at(i)).join('');
+    const more = (n, y) => (n > MOST ? text(22, y, 14, `+${n - MOST}`) : '');
+    const full = HALF + MOST * TAG;
+    const name = MONTHS[key % 12].slice(0, 3);
+    const label = picked
+      ? `<rect x="3" y="${axis - 10}" width="38" height="20" rx="10" fill="${K}"/><text x="22" y="${axis + 5}" font-size="14" font-weight="700" fill="${C}" text-anchor="middle">${name}</text>`
+      : `<rect x="6" y="${axis - 9}" width="32" height="18" fill="${C}"/><text x="22" y="${axis + 5}" font-size="14" font-weight="700" fill="${items.length ? K : SOFT}" text-anchor="middle">${name}</text>`;
+    return svg(
+      `0 0 44 ${height}`,
+      '',
+      more(up, axis - full - 4) +
+        stack(up, (i) => tag(SIDES.up, axis - HALF - TAG * (i + 1))) +
+        // A little past its edges, so the line has no seams between months.
+        `<path data-line="${axis}" d="M-0.500 ${axis}H44.500" stroke="${K}" stroke-width="3"/>${label}` +
+        stack(down, (i) => tag(SIDES.down, axis + HALF + 2 + TAG * i)) +
+        more(down, axis + full + 15),
+    );
+  }
+  /** Every month from the first one with something in it up to now, oldest first. */
+  function yearOf(months, whole) {
+    const last = monthKey(today());
+    const placed = new Map(
+      months.filter(({ key }) => key <= last && key > last - YEAR && key >= whole).map((month) => [month.key, month]),
+    );
+    if (!placed.size) return [];
+    const first = Math.min(...placed.keys());
+    return Array.from({ length: last - first + 1 }, (_, i) => {
+      const items = placed.get(first + i)?.items ?? [];
+      return { key: first + i, name: monthName(first + i), items, ...split(items) };
+    });
+  }
+  const said = ({ name, up, down }) => `${name}: let go of ${up}, put away ${down}`;
+  const sideName = (side) =>
+    `<p class="shoppin-side ${side}">${svg('-42 -42 84 84', '', GL[SIDES[side].art], 'width="22" height="22"')}${SIDES[side].word}</p>`;
+  function chart(year, open) {
+    const across = year.length > ACROSS ? Math.ceil(year.length / 2) : year.length;
+    // The newest line is the full one, so the months run on from one line to the next.
+    const lines = [year.slice(0, -across), year.slice(-across)].filter((line) => line.length);
+    const one = (line) => {
+      const [first, last] = [line[0], line.at(-1)].map(({ key }) => monthName(key, 3));
+      const size = reach(line);
+      const months = line.map((month, i) => {
+        const picked = month === open;
+        const art = column(month, size, picked);
+        const start = i ? '' : ` style="grid-column-start:${across - line.length + 1}"`;
+        return `<li class="shoppin-month"${start}>${
+          month.items.length
+            ? `<button data-set="month" data-to="${month.key}" aria-pressed="${picked}" aria-label="${esc(said(month))}">${art}</button>`
+            : `${art}<span class="hidden">${esc(month.name)}: nothing written down</span>`
+        }</li>`;
+      });
+      return `<div class="shoppin-part"><div class="shoppin-top">${sideName('up')}<p class="shoppin-when">${esc(first === last ? first : `${first} to ${last}`)}</p></div><ol class="shoppin-line" style="--n:${across}">${months.join('')}</ol>${sideName('down')}</div>`;
+    };
+    const some = year.filter(({ items }) => items.length).length > 1;
+    return `<h3>Month by month</h3><div class="panel shoppin-chart">${lines.map(one).join('')}${some ? fine('Press a month to see its list.') : ''}</div>`;
+  }
+  /** Both counts as bubbles: the area follows the number. */
+  function whole(sums, colors) {
+    const top = Math.max(sums.up, sums.down);
+    const one = (side) => {
+      const n = sums[side];
+      const r = radius(n, top, 62, 10);
+      const art = n
+        ? sticker(70, 70, r, colors.bubble) + glyph(SIDES[side].art, 70, 70, n1(r) / 70)
+        : `<circle cx="70" cy="70" r="20" fill="none" stroke="${colors.low}" stroke-width="4" stroke-dasharray="1 9" stroke-linecap="round"/>`;
+      return `<li data-whole="${SIDES[side].id}">${svg('0 0 140 146', '', art)}<div><b>${n}</b><span>${SIDES[side].word.toLowerCase()}</span></div></li>`;
+    };
+    return `<h3>The past year</h3><ul class="minis two shoppin-whole">${one('up')}${one('down')}</ul>`;
+  }
 
-/* ---------- Wavelength: the watch app's numbers ---------- */
-const bars = (items) => {
-  const top = Math.max(...items.map((item) => count(item.count)), 1);
-  return `<ul class="bars">${items.map((item) => `<li><span>${esc(item.name)}</span><i><u style="width:${n1((count(item.count) / top) * 100)}%"></u></i><b>${count(item.count)}</b></li>`).join('')}</ul>`;
-};
-const percent = (ratio) => Math.round(Math.min(1, Math.max(0, ratio)) * 100);
-function medicinalRing({ medicinal_ratio: now, medicinal_ratio_before: before }) {
-  if (!Number.isFinite(now)) return '';
-  const around = 2 * Math.PI * 78;
-  const change = Number.isFinite(before) ? percent(now) - percent(before) : null;
-  const words =
-    change === null
-      ? ''
-      : change
-        ? `<p><b>${change > 0 ? 'Up' : 'Down'} ${things(Math.abs(change), 'point')}</b> on the stretch before</p>`
-        : '<p>The same as the stretch before</p>';
-  const art =
-    `<circle cx="110" cy="116" r="100" fill="${K}" opacity=".18"/><circle cx="110" cy="108" r="100" fill="#fff"/>` +
-    '<circle cx="110" cy="108" r="78" fill="none" stroke="#eadfc4" stroke-width="20"/>' +
-    `<circle cx="110" cy="108" r="78" fill="none" stroke="#1f7f5a" stroke-width="20" stroke-dasharray="${n1((percent(now) / 100) * around)} ${n1(around)}" transform="rotate(-90 110 108)"/>` +
-    text(110, 116, 46, `${percent(now)}%`) +
-    text(110, 140, 17, 'medicinal', 600);
-  return `<div class="ring">${svg('0 0 220 220', `${percent(now)} percent medicinal`, art)}${words}</div>`;
-}
-function phaseRing(phases) {
-  const top = Math.max(...phases.map((p) => count(p.count)), 1);
-  const art = phases
-    .map((phase, i) => {
-      const angle = (i / phases.length) * 2 * Math.PI - Math.PI / 2;
-      const [x, y] = [170 + 108 * Math.cos(angle), 146 + 104 * Math.sin(angle)];
-      const n = count(phase.count);
-      const r = 25 + 17 * (n / top);
-      return (
-        sticker(x, y, r, n === top ? Y : '#fbeec2') +
-        text(x, y + 7, r * 0.7, n) +
-        text(x, y + r + 17, 14, phase.name, 600)
-      );
-    })
-    .join('');
-  return svg('0 0 340 312', phases.map((p) => `${p.name} ${count(p.count)}`).join(', '), art);
-}
-function hourBars(hours) {
-  const top = Math.max(...hours.map(count), 1);
-  const x = (i) => n1(5 + i * 13.2);
-  const clock = (i) => `${i % 12 || 12} ${i < 12 ? 'AM' : 'PM'}`;
-  const art =
-    hours
-      .map((n, i) => {
-        const tall = Math.max(2, (count(n) / top) * 76);
-        return `<rect x="${x(i)}" y="${n1(84 - tall)}" width="10" height="${n1(tall)}" rx="3" fill="${count(n) ? LINES[0] : '#ded4bf'}"/>`;
-      })
-      .join('') +
-    [0, 6, 12, 18]
-      .map(
-        (i) =>
-          `<text x="${x(i)}" y="104" font-size="12.500" font-weight="600" fill="#5a5448">${clock(i)}</text>`,
+  function draw(h, state, { colors }) {
+    const items = list(h.items);
+    if (!items.length) return nothing();
+    // The tool counts everything, and lists only the newest 200.
+    const counted = split(items);
+    const sums = Number.isFinite(h.sums?.let_go + h.sums?.put_away)
+      ? { up: count(h.sums.let_go), down: count(h.sums.put_away) }
+      : counted;
+    const months = byMonth(items);
+    const year = yearOf(months, wholeFrom(h, items));
+    const filled = year.filter((month) => month.items.length);
+    const open = filled.find(({ key }) => key === state.month) ?? filled.at(-1);
+    // No date, or one the chart has no place for: still in a list.
+    const others = months.filter(({ key }) => !filled.some((month) => month.key === key));
+    const one = (item) => {
+      const { art, word } = SIDES[letGo(item) ? 'up' : 'down'];
+      return row(badge(art, 38), item.title, word);
+    };
+    const numbers = [...year, ...others.map((month) => ({ ...month, ...split(month.items) }))];
+    return {
+      lead: `Let go of ${none(sums.up)}, put away ${none(sums.down)} in the past year.`,
+      body:
+        (year.length ? chart(year, open) : '') +
+        monthLists([...(open ? [{ ...open, name: said(open) }] : []), ...others], one) +
+        moreThan(h, items.length) +
+        '<p class="note shoppin-note">Grouped by the month each one last changed.</p>' +
+        whole(sums, colors),
+      numbers: [
+        {
+          title: 'Month by month',
+          head: ['Month', SIDES.up.word, SIDES.down.word],
+          rows: [...numbers.map(({ name, up, down }) => [name, up, down]), ['Past year', sums.up, sums.down]],
+        },
+      ],
+    };
+  }
+
+  return {
+    tool: 'shoppin_show_history',
+    kind: 'decided',
+    title: 'Decided',
+    start: () => ({}),
+    draw,
+  };
+})();
+// Wavelength's history: the watch app's numbers. It has no tool yet, so no page asks for it.
+PARTS.wavelength = (() => {
+  const percent = (ratio) => Math.round(Math.min(1, Math.max(0, ratio)) * 100);
+  const GREEN = '#1f7f5a';
+  const FAINT = '#e3dac7';
+  /** Words in a drawing that don't sit in the middle, or that need the ground behind them cleared. */
+  const word = (x, y, value, { size = 13, anchor = 'middle', fill = K, weight = 600, clear = '' } = {}) =>
+    `<text x="${n1(x)}" y="${n1(y)}" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="${anchor}" ${clear ? `stroke="${clear}" stroke-width="5" stroke-linejoin="round" paint-order="stroke"` : ''}>${esc(value)}</text>`;
+  /** "Dec 9", with the year once it is not this one. */
+  const dated = (day) => {
+    const year = new Date(day).getUTCFullYear();
+    return year === new Date(today()).getUTCFullYear() ? dayName(day) : `${dayName(day)}, ${year}`;
+  };
+
+  /**
+   * The days that can be drawn, oldest first, and the stretch they were counted for. It comes
+   * from the answer and not from the picker, which moves on before the next answer is here.
+   */
+  function stretch(h) {
+    const kept = new Map();
+    for (const item of list(h.days)) {
+      const day = dayOf(item.date);
+      const n = count(item.check_ins);
+      if (Number.isFinite(day) && n)
+        kept.set(day, { day, n, medicinal: count(item.medicinal), toxic: count(item.toxic), phase: item.phase_id });
+    }
+    const all = [...kept.values()].sort((a, b) => a.day - b.day);
+    const [first, last] = [dayOf(h.from), dayOf(h.to)];
+    const end = Number.isFinite(last) ? last : (all.at(-1)?.day ?? today());
+    const asked = first <= end ? first : end - (SPAN.year - 1) * DAY;
+    const from = Math.min(end - 6 * DAY, Math.max(asked, end - 730 * DAY));
+    return { from, end, days: all.filter(({ day }) => day >= from && day <= end) };
+  }
+
+  /* ---------- the wave ---------- */
+  // Rows from the top for the six phases in wavelength order. No two share a row, so a height
+  // names its phase, and going round them in order still rises and falls.
+  const ROWS = [1, 0, 2, 4, 5, 3];
+  const [ROW, TOP, SIDE] = [30, 20, 14];
+  /** How many days in a row can go by with nothing before the curve is left open. */
+  const JOIN = 7;
+  /** A name on one or two short lines beside its row. */
+  function lane(name, y, strong) {
+    const lines = [''];
+    for (const part of String(name).split(/\s+/)) {
+      const longer = `${lines.at(-1)} ${part}`.trim();
+      if (longer.length <= 11 || !lines.at(-1)) lines[lines.length - 1] = longer;
+      else lines.push(part);
+    }
+    const shown = lines.length > 2 ? [lines[0], cut(`${cut(lines[1], 10)}…`, 11)] : lines;
+    return shown
+      .map((line, i) =>
+        word(74, y + 4.5 + (i - (shown.length - 1) / 2) * 12.5, cut(line, 11), {
+          anchor: 'end',
+          weight: strong ? 700 : 600,
+          fill: strong ? K : SOFT,
+        }),
       )
       .join('');
-  return svg('0 0 326 110', `Most check-ins are around ${clock(hours.map(count).indexOf(top))}`, art);
-}
-function wavePart(h, state, { colors }) {
-  const picker = rangePicker(state.range);
-  if (h.empty) return picker + NOTHING;
-  const o = h.overview ?? {};
-  const modes = list(h.modes).filter((m) => count(m.count));
-  const phases = list(h.phases);
-  const seen = phases.filter((p) => count(p.count));
-  const feelings = (dosage) =>
-    list(h.feelings)
-      .filter((f) => String(f.dosage).toLowerCase() === dosage)
-      .slice(0, 3);
-  const care = list(h.self_care?.top);
-  const own = count(h.self_care?.own);
-  const most = (items) => [...items].sort((a, b) => count(b.count) - count(a.count))[0]?.name ?? '–';
-  const pair = (rows) =>
-    `<div class="panel pair">${rows.map(([name, value]) => `<p><small>${name}</small><b>${esc(value)}</b></p>`).join('')}</div>`;
-  const named = (title, items) =>
-    `<div><small>${title}</small>${items.map((f) => `<p>${esc(f.name)}<b>${count(f.count)}</b></p>`).join('') || '<p>None</p>'}</div>`;
-  const facts = [
-    [
-      'spark',
-      count(o.check_ins),
-      `${count(o.check_ins) === 1 ? 'check-in' : 'check-ins'}, ${amount(count(o.all_time))} in all`,
-    ],
-    ['flame', things(count(o.current_streak), 'day'), `in a row, longest ${count(o.longest_streak)}`],
-    ['hopeful', count(o.different_feelings), 'different feelings'],
-  ];
-  return (
-    picker +
-    medicinalRing(o) +
-    `<ul class="minis">${facts.map(([art, value, label]) => `<li>${badge(art, 88, colors.bubble)}<div><b>${value}</b><span>${label}</span></div></li>`).join('')}</ul>` +
-    (modes.length
-      ? `<h3>Mostly</h3>${pair([
-          ['Mode', most(modes)],
-          ['Phase', most(seen)],
-        ])}`
-      : '') +
-    (phases.length ? `<h3>Phases</h3><div class="panel">${phaseRing(phases)}</div>` : '') +
-    (modes.length ? `<h3>Modes</h3><div class="panel">${bars(modes)}</div>` : '') +
-    (list(h.feelings).length
-      ? `<h3>Named most</h3><div class="panel cols">${named('Medicinal', feelings('medicinal'))}${named('Toxic', feelings('toxic'))}</div>`
-      : '') +
-    (care.length || own
-      ? `<h3>Self-care</h3><div class="panel">${bars(care)}${own ? fine(`And ${own} of your own.`) : ''}</div>`
-      : '') +
-    (Array.isArray(h.hours) && h.hours.some(count)
-      ? `<h3>Time of day</h3><div class="panel">${hourBars(h.hours)}</div>`
-      : '') +
-    `<h3>Explored</h3>${pair([
-      ['Modes', `${modes.length} of ${list(h.modes).length}`],
-      ['Phases', `${seen.length} of ${phases.length}`],
-    ])}`
-  );
-}
+  }
+  /** The first of each month, or every seventh day back from the newest one when it is one month. */
+  function dates(from, end, x, close) {
+    const ticks = [];
+    if (close) for (let day = end - 7 * DAY; day >= from; day -= 7 * DAY) ticks.push([day, dayName(day)]);
+    else
+      for (let key = monthKey(from) + 1; key <= monthKey(end); key += 1)
+        ticks.push([monthStart(key), monthName(key, 3)]);
+    // The newest day is always named, so a date too near it is left out.
+    return ticks.filter(([day]) => x(end) - x(day) > 66 && x(day) > SIDE + 8);
+  }
+  function wave({ from: asked, end, days }, phases, tops) {
+    const span = (end - asked) / DAY;
+    const close = span < 32;
+    const step = Math.min(40, Math.max(close ? 14 : span < 93 ? 8 : 3.6, 302 / span));
+    const biggest = close ? 12 : span < 93 ? 9.5 : 7.5;
+    // Empty time before the first bubble is left off, as long as the drawing fills its place.
+    const from = Math.max(asked, Math.min(days[0].day - 7 * DAY, end - Math.ceil(302 / step) * DAY));
+    const x = (day) => SIDE + ((day - from) / DAY) * step;
+    const width = Math.round(x(end) + SIDE);
+    const row = (i) => TOP + ROW * (phases.length === 6 ? ROWS[i] : i);
+    const own = (item) => phases.findIndex((phase) => phase.phase_id === item.phase);
+    const none = TOP + ROW * phases.length + 4;
+    const loose = days.some((item) => own(item) < 0);
+    const foot = (loose ? none : none - ROW - 4) + 22;
+    const most = Math.max(...days.map(({ n }) => n));
+    const spots = days.map((item) => ({ ...item, at: own(item), x: x(item.day), y: own(item) < 0 ? none : row(own(item)) }));
+    const lit = (w, left) =>
+      phases
+        .map((phase, i) => (tops.includes(phase) ? `<rect x="${left}" y="${row(i) - 14}" width="${w}" height="28" fill="#fbeec2"/>` : ''))
+        .join('');
+    const rows = phases.map((_, i) => `M0 ${row(i)}H${width}`).join('');
+    const riding = spots.filter(({ at }) => at >= 0);
+    const curve = riding
+      .map((spot, i) => {
+        const before = riding[i - 1];
+        if (!before || spot.day - before.day > (JOIN + 1) * DAY) return `M${n1(spot.x)} ${spot.y}`;
+        const half = n1((before.x + spot.x) / 2);
+        return `C${half} ${before.y} ${half} ${spot.y} ${n1(spot.x)} ${spot.y}`;
+      })
+      .join('');
+    const ticks = dates(from, end, x, close);
+    const art =
+      lit(width, 0) +
+      `<path d="${rows}" stroke="${FAINT}" stroke-width="1.500"/>` +
+      `<path d="${ticks.map(([day]) => `M${n1(x(day))} 4V${foot}`).join('')}" stroke="${FAINT}" stroke-width="1.500" stroke-dasharray="2 5"/>` +
+      `<path data-curve d="${curve}" fill="none" stroke="${LINES[0]}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>` +
+      spots
+        .map(
+          (spot) =>
+            `<circle cx="${n1(spot.x)}" cy="${spot.y}" r="${n1(radius(spot.n, most, biggest, 3))}" fill="${spot.at < 0 ? '#fbf8f0' : Y}" stroke="${K}" stroke-width="1.600"/>`,
+        )
+        .join('') +
+      ticks.map(([day, name]) => word(x(day), foot + 14, name, { fill: SOFT })).join('') +
+      word(width - 2, foot + 14, dayName(end), { anchor: 'end', fill: SOFT });
+    const total = days.reduce((sum, { n }) => sum + n, 0);
+    const often = tops.length === 1 ? `, most often in ${tops[0].name}` : '';
+    const label = `Your wave from ${dated(from)} to ${dated(end)}: ${things(total, 'check-in')} on ${things(days.length, 'day')}${often}`;
+    const names =
+      lit(78, 0) +
+      phases.map((phase, i) => lane(phase.name, row(i), tops.includes(phase))).join('') +
+      (loose ? lane('No one phase', none) : '');
+    const tall = foot + 20;
+    return (
+      `<h3>Your wave</h3><div class="panel wavelength-wave"><div>${svg(`0 0 78 ${tall}`, '', names, `width="78" height="${tall}" data-lanes`)}` +
+      `<div class="over" role="region" tabindex="0" aria-label="Your wave, scrolls sideways">${svg(`0 0 ${width} ${tall}`, label, art, `width="${width}" height="${tall}" data-wave`)}</div></div>` +
+      `${fine('A bubble is a day, bigger with more check-ins. Slide for older days.')}</div>`
+    );
+  }
 
-/* ---------- putting it on the page ---------- */
-const PARTS = {
-  macro: ['lines', linesPart],
-  iron: ['lines', linesPart],
-  habit: ['days', daysPart],
-  gumption: ['asks', asksPart],
-  freedom: ['moments', momentsPart],
-  shoppin: ['decided', decidedPart],
-  mood: ['weeks', null],
-  wavelength: [undefined, wavePart],
-};
-const readable = (goblin, h) => drawable(h) && h.goblin === goblin && h.kind === PARTS[goblin][0];
-const startState = (goblin, h) => ({
-  range: goblin === 'iron' ? 'quarter' : goblin === 'wavelength' ? 'year' : 'month',
-  at: null,
-  // By name, because the newest lift comes first and the order changes with it.
-  hidden:
-    goblin === 'habit'
-      ? []
-      : list(h?.series)
-          .slice(2)
-          .map((item) => item.name),
-  back: 0,
-  month: 0,
-});
+  /* ---------- the medicinal share ---------- */
+  const TALL = { height: 96, top: 12, bottom: 84 };
+  /**
+   * One dot for a week, or for a month once there is half a year of them, because a week's
+   * few check-ins swing from 0 to 100. A dot is its own share, not an average of its days'.
+   */
+  const pace = (days) => (days.length && days.at(-1).day - days[0].day > 182 * DAY ? 'month' : 'week');
+  function dotsOf({ from, end, days }) {
+    const by = pace(days);
+    const dots = new Map();
+    for (const { day, medicinal, toxic } of days) {
+      if (!(medicinal + toxic)) continue;
+      const { key, at, name } = groupOf(day, by, from, end);
+      const said = by === 'week' ? `Week of ${dated(at - 3 * DAY)}` : name;
+      const dot = dots.get(key) ?? { key, at: Math.max(from, at), name: said, medicinal: 0, of: 0 };
+      dot.medicinal += medicinal;
+      dot.of += medicinal + toxic;
+      dots.set(key, dot);
+    }
+    return [...dots.values()].sort((a, b) => a.key - b.key);
+  }
+  const dotWords = ({ medicinal, of }) => `${medicinal} of ${things(of, 'check-in')}`;
+  /** The strip and its slider, in the shape the page's own slider reads. */
+  function lines(h, state) {
+    const { from, end, days } = stretch(h);
+    const stops = dotsOf({ from, end, days });
+    if (!stops.length) return { stops, from, end, index: -1, say: '', aloud: '', body: '' };
+    const now = Number.isFinite(state.at) ? nearest(stops, state.at) : stops.at(-1);
+    const x = (at) => PLOT.left + ((at - from) / (end - from)) * (PLOT.right - PLOT.left);
+    // Always the whole way from 0 to 100, so a small change never looks like a big one.
+    const y = (week) => TALL.bottom - (week.medicinal / week.of) * (TALL.bottom - TALL.top);
+    const middle = (TALL.top + TALL.bottom) / 2;
+    const path = stops.map((week, i) => `${i && week.key - stops[i - 1].key === 1 ? 'L' : 'M'}${n1(x(week.at))} ${n1(y(week))}`).join('');
+    const [cx, cy] = [n1(x(now.at)), n1(y(now))];
+    const small = stops.length > 30 ? 2.2 : 3.4;
+    const art =
+      `<path d="M${PLOT.left} ${TALL.top}H${PLOT.right}M${PLOT.left} ${middle}H${PLOT.right}M${PLOT.left} ${TALL.bottom}H${PLOT.right}" stroke="${FAINT}" stroke-width="1.500"/>` +
+      `<path d="M${cx} 0V${TALL.height}" stroke="${K}" stroke-width="1.500" stroke-dasharray="3 3" opacity=".55"/>` +
+      `<path data-share d="${path}" fill="none" stroke="${GREEN}" stroke-width="2.500" stroke-linejoin="round" stroke-linecap="round"/>` +
+      stops.map((week) => `<circle cx="${n1(x(week.at))}" cy="${n1(y(week))}" r="${small}" fill="${GREEN}"/>`).join('') +
+      `<circle cx="${cx}" cy="${cy}" r="7" fill="${GREEN}" stroke="#fbf8f0" stroke-width="2.500"/>` +
+      [['100%', TALL.top], ['50%', middle], ['0%', TALL.bottom]].map(([mark, at]) => plotWord(at + 4, mark)).join('');
+    const shares = stops.map((week) => percent(week.medicinal / week.of));
+    const label =
+      stops.length > 1
+        ? `Medicinal share for ${stops.length} ${pace(days)}s, from ${Math.min(...shares)}% to ${Math.max(...shares)}%`
+        : `Medicinal share for one ${pace(days)}, ${shares[0]}%`;
+    const share = `${percent(now.medicinal / now.of)}%`;
+    return {
+      stops,
+      from,
+      end,
+      index: stops.indexOf(now),
+      say: now.name,
+      aloud: `${now.name}: ${share} medicinal, ${dotWords(now)}`,
+      body: `<div class="strip"><div class="cap">${badge('leaf', 34)}<b>Medicinal<small>${dotWords(now)}</small></b><strong>${share}</strong></div>${svg(`0 0 ${PLOT.width} ${TALL.height}`, label, art, 'data-plot')}</div>`,
+    };
+  }
+  function medicinalRing({ medicinal_ratio: now, medicinal_ratio_before: before }) {
+    if (!Number.isFinite(now)) return '';
+    const around = 2 * Math.PI * 78;
+    const change = Number.isFinite(before) ? percent(now) - percent(before) : null;
+    const said =
+      change === null
+        ? ''
+        : change
+          ? `<p><b>${change > 0 ? 'Up' : 'Down'} ${things(Math.abs(change), 'point')}</b> on the stretch before</p>`
+          : '<p>The same as the stretch before</p>';
+    const art =
+      `<circle cx="110" cy="116" r="100" fill="${K}" opacity=".18"/><circle cx="110" cy="108" r="100" fill="#fff"/>` +
+      '<circle cx="110" cy="108" r="78" fill="none" stroke="#eadfc4" stroke-width="20"/>' +
+      `<circle cx="110" cy="108" r="78" fill="none" stroke="${GREEN}" stroke-width="20" stroke-dasharray="${n1((percent(now) / 100) * around)} ${n1(around)}" transform="rotate(-90 110 108)"/>` +
+      text(110, 116, 46, `${percent(now)}%`) +
+      text(110, 140, 17, 'medicinal', 600);
+    return `<div class="ring">${svg('0 0 220 220', `${percent(now)} percent medicinal`, art)}${said}</div>`;
+  }
+
+  /* ---------- what stands behind them ---------- */
+  const bars = (items) => {
+    const top = Math.max(...items.map((item) => count(item.count)), 1);
+    return `<ul class="bars">${items.map((item) => `<li><span>${esc(item.name)}</span><i><u style="width:${n1((count(item.count) / top) * 100)}%"></u></i><b>${count(item.count)}</b></li>`).join('')}</ul>`;
+  };
+  /** The phases in their order, clockwise from the top, each bubble's area its check-ins. */
+  function phaseRing(phases) {
+    const top = Math.max(...phases.map((p) => count(p.count)), 1);
+    const art = phases
+      .map((phase, i) => {
+        const angle = (i / phases.length) * 2 * Math.PI - Math.PI / 2;
+        const [x, y] = [170 + 108 * Math.cos(angle), 144 + 100 * Math.sin(angle)];
+        const n = count(phase.count);
+        const r = n ? radius(n, top, 36, 14) : 5;
+        return (
+          (n
+            ? sticker(x, y, r, n === top ? Y : '#fbeec2') + text(x, y + r * 0.29, Math.max(12, r * 0.8), n)
+            : `<circle cx="${n1(x)}" cy="${n1(y)}" r="5" fill="${QUIET}"/>`) +
+          word(x, y + r + 17, cut(phase.name, 15), { size: 14, clear: '#fbf8f0' })
+        );
+      })
+      .join('');
+    const round = `<ellipse cx="170" cy="144" rx="108" ry="100" fill="none" stroke="${FAINT}" stroke-width="3"/>`;
+    return svg('0 0 340 304', phases.map((p) => `${p.name} ${count(p.count)}`).join(', '), round + art);
+  }
+  const clock = (i) => `${i % 12 || 12} ${i < 12 ? 'AM' : 'PM'}`;
+  function hourBars(hours) {
+    const top = Math.max(...hours, 1);
+    const x = (i) => n1(5 + i * 13.2);
+    const art =
+      hours
+        .map((n, i) => {
+          const tall = Math.max(2, (n / top) * 76);
+          return `<rect x="${x(i)}" y="${n1(84 - tall)}" width="10" height="${n1(tall)}" rx="${n ? 3 : 1}" fill="${n ? LINES[0] : '#ded4bf'}"/>`;
+        })
+        .join('') +
+      [0, 6, 12, 18].map((i) => word(x(i), 104, clock(i), { anchor: 'start', fill: SOFT })).join('');
+    return svg('0 0 326 110', `Most check-ins are around ${clock(hours.indexOf(top))}`, art);
+  }
+
+  const shareOf = (o) => (Number.isFinite(o.medicinal_ratio) ? percent(o.medicinal_ratio) : null);
+  /** The phases checked in most: usually one, more on a tie, none with nothing to go by. */
+  function topsOf(phases) {
+    const top = Math.max(...phases.map((p) => count(p.count)), 0);
+    return top ? phases.filter((p) => count(p.count) === top) : [];
+  }
+  function leadOf(o, tops) {
+    const total = count(o.check_ins);
+    if (!total) return '';
+    if (total === 1) return tops.length === 1 ? `One check-in, in ${tops[0].name}.` : 'One check-in.';
+    const most = !tops.length
+      ? things(total, 'check-in')
+      : tops.length > 2
+        ? `${tops.length} phases came up equally often`
+        : `Most often ${tops.map((p) => p.name).join(' and ')}`;
+    const share = shareOf(o);
+    return share === null ? `${most}.` : `${most}, and ${share}% medicinal.`;
+  }
+  function factsOf(o, colors) {
+    const [now, longest] = [count(o.current_streak), count(o.longest_streak)];
+    const facts = [
+      ['spark', count(o.check_ins), `${count(o.check_ins) === 1 ? 'check-in' : 'check-ins'}, ${amount(count(o.all_time))} in all`],
+      now
+        ? ['flame', things(now, 'day'), `in a row, longest ${Math.max(now, longest)}`]
+        : ['flame', things(longest, 'day'), 'the longest run'],
+      ['hopeful', count(o.different_feelings), count(o.different_feelings) === 1 ? 'feeling' : 'different feelings'],
+    ];
+    return `<ul class="minis">${facts.map(([art, value, label]) => `<li>${badge(art, 88, colors.bubble)}<div><b>${value}</b><span>${label}</span></div></li>`).join('')}</ul>`;
+  }
+
+  function draw(h, state, { colors }) {
+    const picker = rangePicker(state.range);
+    if (h.empty) return { ...nothing(), body: picker + NOTHING };
+    const o = h.overview ?? {};
+    const phases = list(h.phases);
+    const tops = topsOf(phases);
+    const modes = list(h.modes);
+    const feelings = list(h.feelings).filter((f) => count(f.count));
+    const care = list(h.self_care?.top).filter((s) => count(s.count));
+    const own = count(h.self_care?.own);
+    const hours = (Array.isArray(h.hours) ? h.hours : []).slice(0, 24).map(count);
+    const seen = stretch(h);
+    const share = lines(h, state);
+    const some = (items) => items.some((item) => count(item.count));
+    const cameUp = (items) => fine(`${items.filter((item) => count(item.count)).length} of ${items.length} came up.`);
+    const named = (dosage) => {
+      const items = feelings.filter((f) => String(f.dosage).toLowerCase() === dosage.toLowerCase()).slice(0, 3);
+      return `<div><small>${dosage}</small>${items.map((f) => `<p><span>${esc(f.name)}</span><b>${count(f.count)}</b></p>`).join('') || '<p>None</p>'}</div>`;
+    };
+    const ring = medicinalRing(o);
+    const parts = [
+      seen.days.length && [
+        wave(seen, phases, tops),
+        {
+          title: 'Your wave',
+          head: ['Day', 'Check-ins', 'Medicinal', 'Toxic', 'Phase'],
+          rows: [...seen.days].reverse().map(({ day, n, medicinal, toxic, phase }) => [
+            dated(day), n, medicinal, toxic, phases.find((p) => p.phase_id === phase)?.name ?? 'No one phase',
+          ]),
+        },
+      ],
+      [factsOf(o, colors)],
+      (ring || share.stops.length) && [
+        `<h3>Medicinal share</h3>${ring}${share.stops.length ? linesPanel(share, `A dot is a ${pace(seen.days)}. A ${pace(seen.days)} with nothing written down stays open.`, pace(seen.days)) : ''}`,
+        share.stops.length && {
+          title: 'Medicinal share',
+          head: ['When', 'Share', 'Check-ins'],
+          rows: [...share.stops].reverse().map((week) => [week.name, `${percent(week.medicinal / week.of)}%`, week.of]),
+        },
+      ],
+      some(phases) && [
+        `<h3>Phases</h3><div class="panel">${phaseRing(phases)}${cameUp(phases)}</div>`,
+        { title: 'Phases', head: ['Phase', 'Check-ins', 'Medicinal'], rows: phases.map((p) => [p.name, count(p.count), count(p.medicinal)]) },
+      ],
+      some(modes) && [
+        `<h3>Modes</h3><div class="panel">${bars(modes)}${cameUp(modes)}</div>`,
+        { title: 'Modes', head: ['Mode', 'Check-ins'], rows: modes.map((m) => [m.name, count(m.count)]) },
+      ],
+      feelings.length && [
+        `<h3>Named most</h3><div class="panel cols">${named('Medicinal')}${named('Toxic')}</div>`,
+        { title: 'Named most', head: ['Feeling', 'Kind', 'Times'], rows: feelings.map((f) => [f.name, f.dosage, count(f.count)]) },
+      ],
+      (care.length || own) && [
+        `<h3>Self-care</h3><div class="panel">${care.length ? bars(care) : ''}${own ? fine(care.length ? `And ${own} of your own.` : `${own} of your own.`) : ''}</div>`,
+        { title: 'Self-care', head: ['What', 'Times'], rows: [...care.map((s) => [s.name, count(s.count)]), ...(own ? [['Your own', own]] : [])] },
+      ],
+      some(hours.map((n) => ({ count: n }))) && [
+        `<h3>Time of day</h3><div class="panel">${hourBars(hours)}</div>`,
+        { title: 'Time of day', head: ['Hour', 'Check-ins'], rows: hours.map((n, i) => [clock(i), n]).filter(([, n]) => n) },
+      ],
+    ].filter(Boolean);
+    return {
+      lead: leadOf(o, tops),
+      body: picker + parts.map(([html]) => html).join(''),
+      numbers: parts.map(([, table]) => table).filter(Boolean),
+    };
+  }
+
+  return {
+    title: 'Your wavelength',
+    start: () => ({ range: 'year', at: null }),
+    draw,
+    lines,
+  };
+})();
+// Puts a goblin's history on its page. The page asks for it once the dashboard is
+// drawn, so a year of numbers never travels with a card.
+const readable = (goblin, h) => drawable(h) && h.goblin === goblin && h.kind === PARTS[goblin].kind;
 /**
  * Asks for the history and draws it. `past` belongs to whoever opened the page and
  * outlives a redraw: ask(args) fetches, and the rest is kept here.
@@ -1891,9 +4142,9 @@ function askPast(past, args = past.args ?? {}) {
       past.pending = false;
       past.failed = !readable(past.goblin, h);
       const same = !past.failed && JSON.stringify(h) === JSON.stringify(past.data);
-      if (!past.failed) Object.assign(past, { data: h, args, range: past.state?.range });
+      if (!past.failed) Object.assign(past, { data: h, args });
       // The watch counts one stretch at a time, so the picker goes back to the one on screen.
-      else if (past.goblin === 'wavelength' && past.data) past.state.range = past.range ?? 'year';
+      else if (past.goblin === 'wavelength' && past.data) past.state.range = RANGES.find(([range]) => SPAN[range] === past.args.days)?.[0] ?? 'year';
       // Drawing the same history again would close an open drawer.
       if (!same) past.show();
       const { queued } = past;
@@ -1906,71 +4157,135 @@ function askAgain(past, args = past.args ?? {}) {
   if (past.pending) past.queued = args;
   else askPast(past, args);
 }
+/** What goes in the sky and under the hill, as markup. */
 function pastHtml(past, data, colors) {
   const { goblin } = data;
+  const part = PARTS[goblin];
   const h = past?.data;
-  if (h && !past.state) past.state = startState(goblin, h);
-  const state = past?.state ?? startState(goblin);
+  if (h && !past.state) past.state = part.start(h);
+  const state = past?.state ?? part.start();
   const trouble = past?.failed && !h;
   const wait = trouble
     ? `<p class="note" role="status">Your history didn’t load.</p><button class="plain" data-retry>Try again</button>`
     : h || !past
       ? ''
       : '<p class="note" role="status">Getting your history…</p>';
-  if (goblin === 'mood') return weeksPart(data, h, state, { colors }) + wait;
-  return `<h2>${TITLES[goblin]}</h2>${h ? PARTS[goblin][1](h, state, { goblin, colors }) : wait + (trouble ? doneDrawer(data) : '')}`;
+  // Mood's first week comes with the dashboard, so its circles don't wait.
+  const drawn = h || goblin === 'mood' ? part.draw(h, state, { colors, data }) : null;
+  const { sky = '', lead = '', body = '', numbers = [] } = drawn ?? {};
+  return {
+    sky,
+    under: past
+      ? `<h2 tabindex="-1" data-title>${part.title}</h2>${lead ? `<p class="lead">${esc(lead)}</p>` : ''}${wait}${body}${trouble ? doneDrawer(data) : ''}${numbersOf(numbers)}<button class="plain" data-top>Back to today</button>`
+      : '',
+  };
 }
 
-/** Fills the history's place on the page and answers its buttons. */
-function drawPast(place, past, data, colors) {
+/** Moves to a part of the page, and takes the focus along. */
+function goTo(target, focus = target) {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  target.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+  focus.focus({ preventScroll: true });
+}
+
+/** Fills the history's places on the page and answers its buttons. */
+function drawPast(root, past, data, colors) {
+  const place = root.querySelector('[data-past]');
+  const sky = root.querySelector('[data-sky]');
+  if (!place && !sky) return;
+  const places = [sky, place].filter(Boolean);
   const html = () => {
     try {
       return pastHtml(past, data, colors);
     } catch {
       // A history it can't draw is treated like one that never came.
-      Object.assign(past, { data: null, failed: true });
+      if (past) Object.assign(past, { data: null, failed: true });
       return pastHtml(past, data, colors);
     }
   };
+  const find = (selector) => places.map((box) => box.querySelector(selector)).find(Boolean);
+  /** The boxes that slide sideways and the drawers. Both keep their names through a redraw. */
+  const all = (selector) => places.flatMap((box) => [...box.querySelectorAll(selector)]);
+  const named = (part) => part.getAttribute('aria-label') ?? part.textContent;
+  const slides = () => all('.over');
+  const tops = () => all('summary');
   const show = (focus) => {
-    place.innerHTML = html();
+    const next = html();
+    const slid = new Map(slides().map((box) => [named(box), box.scrollLeft]));
+    const opened = new Set(tops().filter((top) => top.parentNode.open).map(named));
+    const stood = typeof focus === 'string' && find(focus)?.getBoundingClientRect().top;
+    if (sky) sky.innerHTML = next.sky;
+    if (place) place.innerHTML = next.under;
+    for (const top of tops()) if (opened.has(named(top))) top.parentNode.open = true;
     if (!focus) return;
+    if (typeof focus === 'function') return focus();
+    // What was pressed stays under the finger, whatever above it grew or shrank. A new
+    // stretch of days is a new drawing, so it opens at its newest day.
+    if (!focus.includes('range')) for (const box of slides()) box.scrollLeft = slid.get(named(box)) ?? box.scrollLeft;
+    const moved = Number.isFinite(stood) ? (find(focus)?.getBoundingClientRect().top ?? stood) - stood : 0;
+    if (Math.abs(moved) > 1) window.scrollBy({ top: moved, behavior: 'instant' });
     // An arrow at its end hands the focus to the other one, and a button that is gone to the history itself.
-    const next =
-      place.querySelector(`${focus}:not(:disabled)`) ??
-      (focus.includes('step') ? place.querySelector('[data-step]:not(:disabled)') : null) ??
-      place;
-    next.focus({ preventScroll: true });
+    const held =
+      find(`${focus}:not(:disabled)`) ??
+      (focus.includes('step') ? find('[data-step]:not(:disabled)') : null) ??
+      places.at(-1);
+    held.focus({ preventScroll: true });
   };
   /** The control in use, so an answer that lands later doesn't take the focus away. */
   const inUse = () => {
-    const held = place.contains(document.activeElement) ? document.activeElement : null;
+    const held = places.some((box) => box.contains(document.activeElement)) ? document.activeElement : null;
     if (!held) return undefined;
-    const [name, value] = Object.entries(held.dataset)[0] ?? [];
-    return name && held !== place ? `[data-${name}="${value}"]` : '[data-none]';
+    // A drawer or a sideways box has only its name to be found by.
+    if (held.matches('summary, .over')) {
+      const name = named(held);
+      return () => all('summary, .over').find((part) => named(part) === name)?.focus({ preventScroll: true });
+    }
+    const names = Object.entries(held.dataset).map(([name, value]) => `[data-${name}="${value}"]`);
+    return names.length && !places.includes(held) ? names.join('') : '[data-none]';
   };
   show();
   if (!past) return;
-  place.tabIndex = -1;
+  for (const box of places) box.tabIndex = -1;
   past.goblin = data.goblin;
-  past.show = () => show(inUse());
+  const title = () => find('[data-title]');
+  past.show = () => {
+    // Someone who asked for the history before it was here is taken to it once it is.
+    const { going } = past;
+    past.going = false;
+    if (going && inUse() === '[data-title=""]') show(() => goTo(title()));
+    else show(inUse());
+    tell();
+  };
   past.again = () => askAgain(past);
   if (!past.pending && !past.data && !past.failed) askPast(past);
-  place.addEventListener('click', (event) => {
+  root.querySelector('[data-history]')?.addEventListener('click', () => {
+    past.going = !past.data;
+    goTo(title());
+  });
+  // This line is outside what is redrawn, because a new one wouldn't be read out.
+  const aloud = root.querySelector('[data-aloud]');
+  /** Says what a press changed: the month or week it moved to, and the first line. */
+  const tell = () => {
+    const said = ['.steps p', '.lead'].map((part) => find(part)?.innerText?.replace(/\s+/g, ' ')).filter(Boolean);
+    if (aloud && said.length) aloud.textContent = said.join('. ');
+  };
+  const press = (event) => {
     const button = event.target.closest('button');
     if (!button) return;
     const { state } = past;
-    const { range, toggle, step, month } = button.dataset;
+    const { range, toggle, step, set, to } = button.dataset;
     if ('retry' in button.dataset) {
       askPast(past);
       show('[data-none]');
+    } else if ('top' in button.dataset) {
+      goTo(root, root.querySelector('[data-history]') ?? root);
     } else if (range) {
       Object.assign(state, { range, at: null });
       // The watch's numbers are counted for one stretch at a time.
       if (data.goblin === 'wavelength') askAgain(past, { days: SPAN[range] });
       show(`[data-range="${range}"]`);
     } else if (toggle) {
-      const { name } = list(past.data.series)[Number(toggle)];
+      const name = keyOf(list(past.data.series), Number(toggle));
       state.hidden = state.hidden.includes(name)
         ? state.hidden.filter((other) => other !== name)
         : [...state.hidden, name];
@@ -1978,15 +4293,20 @@ function drawPast(place, past, data, colors) {
     } else if (step) {
       state.back = Math.max(0, state.back + Number(step));
       show(`[data-step="${step}"]`);
-    } else if (month) {
-      state.month = Number(month);
-      show(`[data-month="${month}"]`);
-    }
-  });
+    } else if (set) {
+      state[set] = Number(to);
+      show(`[data-set="${set}"][data-to="${to}"]`);
+    } else return;
+    if (!('retry' in button.dataset || 'top' in button.dataset)) tell();
+  };
+  for (const box of places) box.addEventListener('click', press);
+  if (!place) return;
+  const { lines } = PARTS[data.goblin];
+  if (!lines) return;
   // Only the lines are redrawn while a finger moves, so the slider is never taken away from it.
   const read = (at) => {
     past.state.at = at;
-    const { body, say, aloud, index } = readLines(past.data, past.state, data.goblin);
+    const { body, say, aloud, index } = lines(past.data, past.state);
     const slider = place.querySelector('[data-scrub]');
     place.querySelector('[data-lines]').innerHTML = body;
     place.querySelector('[data-when]').textContent = say;
@@ -1995,7 +4315,7 @@ function drawPast(place, past, data, colors) {
   };
   place.addEventListener('input', (event) => {
     if (!event.target.matches('[data-scrub]')) return;
-    read(readLines(past.data, past.state, data.goblin).stops[Number(event.target.value)].at);
+    read(lines(past.data, past.state).stops[Number(event.target.value)].at);
   });
   // The lines' own box holds on to the finger, because each strip is redrawn under it.
   place.addEventListener('pointerdown', (event) => {
@@ -2006,7 +4326,7 @@ function drawPast(place, past, data, colors) {
     const plot = event.target.closest('[data-lines]')?.querySelector('[data-plot]');
     if (!plot || !place.querySelector('[data-scrub]')) return;
     const box = plot.getBoundingClientRect();
-    const { from, end } = readLines(past.data, past.state, data.goblin);
+    const { from, end } = lines(past.data, past.state);
     const along =
       (((event.clientX - box.left) / box.width) * PLOT.width - PLOT.left) / (PLOT.right - PLOT.left);
     read(from + Math.min(1, Math.max(0, along)) * (end - from));
@@ -2192,6 +4512,10 @@ for (const [weight, letters] of Object.entries(FONTS)) {
 
 // Inside a chat the parent window is the chat. On the site the page that
 // carries this script calls GoblinDashboard itself.
+/** Each goblin's history tool. Wavelength joins when its journal is ready. */
+const HISTORY = Object.fromEntries(
+  Object.entries(PARTS).flatMap(([goblin, { tool: name }]) => (name ? [[goblin, name]] : [])),
+);
 window.GoblinDashboard = { draw, door, drawable, palette, goblins: GOBLINS, history: HISTORY };
 if (window.parent !== window) connectToChat(document.getElementById('app'));
 })();

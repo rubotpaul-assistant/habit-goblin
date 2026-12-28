@@ -40,7 +40,7 @@ from habit_goblin.service import HabitService
 
 # The page is built in Geoffe-Ga/geoffe-gallinger (workshop-dashboard/). Copy a new
 # build here and update this hash together; don't edit the copy.
-PAGE_SHA256 = "9fae018929c341a2fabf4a02f284f8ec6d40305fc9ad82144b97863f2daad4fa"
+PAGE_SHA256 = "297d7c94d38494f124e54d3125d7ae135757e5fa7d877f0a7739401b8bc6d357"
 TOOL = "habit_show_dashboard"
 HISTORY_TOOL = "habit_show_history"
 OWNER = "owner-a"
