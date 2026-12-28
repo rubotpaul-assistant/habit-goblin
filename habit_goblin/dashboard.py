@@ -31,7 +31,8 @@ DESCRIPTION = (
 )
 TIMEZONE_DESCRIPTION = (
     "The person's IANA time zone, if you know it. Left out, today follows the time "
-    "zone of their reminders, or UTC when they have none."
+    "zone of their reminders, or UTC when they have none. Habits kept in Adepthood "
+    "always follow that account's own zone."
 )
 _GLYPHS = ("shoe", "mat", "book")
 _DONE, _PARTLY, _RESTING, _OPEN = "Done", "Partly", "Resting", "Open"
