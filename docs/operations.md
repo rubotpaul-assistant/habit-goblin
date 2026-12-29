@@ -3,7 +3,9 @@
 This runbook is the canonical production handoff for the Habit Goblin HTTP
 service and MCP adapter. Habit Goblin owns its domain, SQLite database,
 lifecycle and scheduling policy, and agent-facing tools. Adepthood is a client
-and must not read or write the database directly.
+and must not read or write the database directly. The one exception runs the other
+way: a person can choose to have the Workshop tools show the habits in their
+[linked Adepthood account](#linked-adepthood-accounts).
 
 ## Deployment contract
 
@@ -141,6 +143,62 @@ After an upgrade, verify all of the following before completing the rollout:
 3. An authenticated MCP client can call `habit_list`.
 4. The service logs contain no startup, database, keyring, or token errors.
 5. The deployed commit SHA and wheel digest match the release record.
+
+## Linked Adepthood accounts
+
+This is about the Workshop gateway (`gateway.py`), which starts one tool process for
+each request. [ADR 0002](adr/0002-linked-accounts-use-adepthood-records.md) records
+the decision.
+
+| Variable | Where | Meaning |
+| --- | --- | --- |
+| `ADEPTHOOD_ORIGIN` | The gateway | Adepthood's HTTPS origin, with no path and no trailing slash. Unset, nothing here asks Adepthood and everybody uses their own list. With any other value the gateway refuses to start. |
+
+It takes two more things, both outside this service. The account service has to add a
+signed note (`assertion`) to its answer, and Adepthood has to accept that note. While
+either is missing, everybody keeps their own list.
+
+The switch can be turned off here at any time by unsetting the variable. No data has
+to be moved back, because none was moved.
+
+### Check it without an account
+
+After setting the variable, `/healthz` answers 200 only if the gateway accepted it.
+Then ask Adepthood for the route without a note:
+
+```bash
+curl --silent --write-out '%{http_code}\n' \
+  https://<adepthood-origin>/agents/habits/access
+```
+
+401 means that Adepthood has the feature on and refuses a caller without a note. 404
+means that it is off there. Neither reads anybody's habits.
+
+### What is kept and what is logged
+
+- The note names one person, for one minute, for habits only. The gateway puts it in
+  the environment of one tool process, for a tool call only, and the process takes it out
+  of what it can pass on before doing anything else. For that minute another process of
+  the same user in the container could still read it. It is never on a command line, on
+  disk or in a log.
+- For a person served from Adepthood, one empty file, `.uses-adepthood`, is kept in
+  their account directory. It says that Adepthood answered last time. No habit, date,
+  amount or Adepthood id is kept.
+- The gateway logs no request lines, tool payloads or tokens, and discards what the
+  tool process writes to stderr.
+
+### When something is off
+
+- **`adepthood_unavailable`**: Adepthood didn't answer, gave a 5xx, or refused the note
+  itself with a 401, or the account service sent no note. If it lasts, compare the signing keys, issuer and clocks of the
+  account service and Adepthood. Only people whose last answer came from Adepthood see
+  it. Everybody else falls back to their own list.
+- **`managed_in_adepthood`**: not a fault. The person asked for something that is done
+  in the Adepthood app.
+- **Somebody sees their own list and expected Adepthood's**: they aren't linked, or the
+  switch is off. In the second case today's answer says where it is.
+- **Adepthood is to be left for good**: unset `ADEPTHOOD_ORIGIN`. The `.uses-adepthood`
+  files do nothing then and can stay.
 
 ## Back up and restore
 

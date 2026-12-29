@@ -1,6 +1,8 @@
 # ADR 0001: Habit Goblin owns the habit domain
 
-Status: Accepted by the product owner on 2026-12-09.
+Status: Accepted by the product owner on 2026-12-09. For people who turned Habit
+Goblin on in Adepthood, [ADR 0002](0002-linked-accounts-use-adepthood-records.md)
+replaces it.
 
 ## Context
 

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from copy import deepcopy
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from math import isfinite
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -13,6 +14,7 @@ from uuid import uuid4
 from habit_goblin.domain import (
     Cadence,
     CadenceRevision,
+    CompletionHistory,
     EventDeletionReceipt,
     EventKind,
     EventOperation,
@@ -55,6 +57,8 @@ if TYPE_CHECKING:
 
     from habit_goblin.repository import HabitRepository
 
+_HISTORY_SPAN = timedelta(days=365)
+
 
 class HabitService:
     """Enforce Habit invariants independently of HTTP, MCP, or Adepthood."""
@@ -84,6 +88,38 @@ class HabitService:
             owner_id=owner_id,
             timezone=timezone,
             local_date=local_date,
+        )
+
+    def default_timezone(self, *, owner_id: str) -> str:
+        """Return the zone most of the owner's reminders use, or UTC without any."""
+        zones = Counter(
+            reminder.timezone
+            for habit in self.list_habits(owner_id=owner_id)
+            for reminder in self.list_reminders(owner_id=owner_id, habit_id=habit.id)
+        )
+        return zones.most_common(1)[0][0] if zones else "UTC"
+
+    def completion_history(
+        self, *, owner_id: str, now: datetime
+    ) -> list[CompletionHistory]:
+        """List a year of completions for each habit that isn't archived."""
+        return [
+            CompletionHistory(
+                name=habit.name, done=self._completions(owner_id, habit.id, now)
+            )
+            for habit in self.list_habits(owner_id=owner_id)
+            if habit.state is not HabitState.ARCHIVED
+        ]
+
+    def _completions(
+        self, owner_id: str, habit_id: str, now: datetime
+    ) -> tuple[datetime, ...]:
+        """Return when a habit was completed, oldest first."""
+        return tuple(
+            event.occurred_at
+            for event in self.list_events(owner_id=owner_id, habit_id=habit_id)
+            if event.kind is EventKind.COMPLETION
+            and now - _HISTORY_SPAN < event.occurred_at <= now
         )
 
     def reminders_due(self, *, owner_id: str) -> ReminderDispatchEvaluation:

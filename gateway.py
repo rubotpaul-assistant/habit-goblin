@@ -46,6 +46,13 @@ if (
     raise RuntimeError("Workshop service authentication configuration is missing")
 ACCOUNT = urlsplit(ACCOUNT_SERVICE)
 ACCOUNT_PORT = ACCOUNT.port  # Reading it here refuses a port that cannot exist.
+# Where a linked person's Adepthood habits are. Unset, nothing here knows Adepthood.
+ADEPTHOOD = os.getenv("ADEPTHOOD_ORIGIN")
+if ADEPTHOOD is not None and not re.fullmatch(
+    r"https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?", ADEPTHOOD
+):
+    raise RuntimeError("ADEPTHOOD_ORIGIN must be an HTTPS origin with no path")
+ADEPTHOOD_PORT = urlsplit(ADEPTHOOD or "").port  # The same check as above.
 MAX_INPUT = 256 * 1024
 CAPACITY = threading.BoundedSemaphore(12)
 # The one page this server offers a chat to draw (MCP Apps). It holds no account
@@ -62,7 +69,16 @@ class RequestError(Exception):
         self.status = status
 
 
+def signed_note(grant):
+    """Take the account service's one-minute note for Adepthood, if it sent one."""
+    note = grant.get("assertion")
+    if ADEPTHOOD is None or not isinstance(note, str) or len(note) > 4096:
+        return ()
+    return (note,) if re.fullmatch(r"[\w-]+\.[\w-]+\.[\w-]+", note, re.A) else ()
+
+
 def authorize(bearer):
+    """Return the account's folder name and scopes, then its note if there is one."""
     if not re.fullmatch(r"Bearer oat_[^\s]{1,4000}", bearer, re.I):
         raise RequestError(401)
     connect = (
@@ -91,23 +107,30 @@ def authorize(bearer):
             or not isinstance(grant["scopes"], list)
         ):
             raise ValueError("invalid grant")
-        return hashlib.sha256(subject.encode()).hexdigest(), set(
-            grant["scopes"]
-        ).intersection(SCOPES)
+        return (
+            hashlib.sha256(subject.encode()).hexdigest(),
+            set(grant["scopes"]).intersection(SCOPES),
+            *signed_note(grant),
+        )
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
         raise RequestError(503) from None
     finally:
         client.close()
 
 
-async def exchange(directory, message, version):
-    # The tool process needs the account directory and runtime paths only.
+async def exchange(directory, message, version, note=None):
+    # The tool process needs the account directory and runtime paths only. For a tool
+    # call it may also get the note, which names one person, for one minute, for habits.
     env = {
         name: os.environ[name]
         for name in ("PATH", "PYTHONPATH", "LANG")
         if name in os.environ
     }
     env.update(HOME=str(directory), WORKSHOP_DATA_DIR=str(directory))
+    if ADEPTHOOD is not None and message["method"] == "tools/call":
+        # Without a note the process can still tell that one is missing.
+        env.update(ADEPTHOOD_ORIGIN=ADEPTHOOD)
+        env.update({} if note is None else {"WORKSHOP_ASSERTION": note})
     child = await asyncio.create_subprocess_exec(
         *COMMAND,
         cwd=directory,
@@ -157,7 +180,7 @@ async def exchange(directory, message, version):
         await child.communicate()
 
 
-def invoke(message, subject, version):
+def invoke(message, subject, version, *note):
     with contextlib.ExitStack() as stack:
         # The dashboard page is the same for everyone, so reading it needs no
         # account folder and never collides with a tool call that is still running.
@@ -173,7 +196,7 @@ def invoke(message, subject, version):
                 raise RequestError(429) from None
         try:
             return asyncio.run(
-                asyncio.wait_for(exchange(directory, message, version), 20)
+                asyncio.wait_for(exchange(directory, message, version, *note), 20)
             )
         except (
             ValueError,
@@ -263,7 +286,7 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(404)
         if self.headers.get("Origin", ORIGIN) != ORIGIN:
             raise RequestError(403)
-        subject, scopes = authorize(self.headers.get("Authorization", ""))
+        subject, scopes, *note = authorize(self.headers.get("Authorization", ""))
         if not scopes:
             raise RequestError(403)
         if self.command != "POST":
@@ -308,7 +331,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(
                     200, {"jsonrpc": "2.0", "id": message["id"], "error": error}
                 )
-        result = invoke(message, subject, version)
+        result = invoke(message, subject, version, *note)
         if method == "initialize" and "result" in result:
             result["result"]["capabilities"] = {"tools": {}, "resources": {}}
         if method == "resources/list" and "result" in result:

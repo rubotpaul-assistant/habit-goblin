@@ -49,6 +49,10 @@ class ErrorCode(StrEnum):
     REMINDER_CONCURRENT_UPDATE = "reminder_concurrent_update"
     REMINDER_IDEMPOTENCY_KEY_INVALID = "reminder_idempotency_key_invalid"
     REMINDER_IDEMPOTENCY_CONFLICT = "reminder_idempotency_conflict"
+    ADEPTHOOD_UNAVAILABLE = "adepthood_unavailable"
+    MANAGED_IN_ADEPTHOOD = "managed_in_adepthood"
+    EVENT_AMOUNT_REQUIRED = "amount_required"
+    EVENT_UNIT_MISMATCH = "event_unit_mismatch"
 
 
 class HabitGoblinError(Exception):

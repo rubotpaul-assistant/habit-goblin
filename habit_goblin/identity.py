@@ -15,7 +15,13 @@ INSTRUCTIONS = (
     "for the signed-in account. Asking what is due needs the person's IANA time zone, "
     "such as America/Los_Angeles. A day with nothing recorded is blank, not a miss. "
     "Changing or deleting a record needs its current version number, which the list "
-    "tools return. habit_show_dashboard draws today's habits as a card."
+    "tools return. habit_show_dashboard draws today's habits as a card. For someone "
+    "who turned Habit Goblin on in Adepthood, the habits are the ones in their "
+    "Adepthood account, and their ids start with adepthood-. Those can be read, "
+    "checked off, or logged with an amount in the goal's unit. Everything else about "
+    "them is done in the Adepthood app. Their days follow the account's own time zone, "
+    "a record holds its day, not the time of it, and habit_events_list goes back a "
+    "year. If an answer carries a notice, say it once in a conversation."
 )
 _PNG = (
     "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAMAAAD04JH5AAAAwFBMVEXcgyYbGBWLvk77+PIgHReQxlEnIx"

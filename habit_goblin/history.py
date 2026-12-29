@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from habit_goblin.domain import EventKind, HabitState
-
 if TYPE_CHECKING:
-    from habit_goblin.domain import Habit
+    from datetime import date
+
     from habit_goblin.service import HabitService
 
 # Only the page calls this tool, so chat apps keep it from the assistant.
@@ -18,17 +17,12 @@ HISTORY_DESCRIPTION = (
     "dashboard page calls this when its history opens."
 )
 LINE = "History for the dashboard page."
-_SPAN = timedelta(days=365)
 _GLYPHS = ("shoe", "mat", "book")
 
 
 def history(service: HabitService, owner_id: str, now: datetime) -> dict[str, Any]:
     """Return what the page draws for one owner's habits, in their listed order."""
-    habits = [
-        habit
-        for habit in service.list_habits(owner_id=owner_id)
-        if habit.state is not HabitState.ARCHIVED
-    ]
+    habits = service.completion_history(owner_id=owner_id, now=now)
     return {
         "version": 1,
         "goblin": "habit",
@@ -38,22 +32,18 @@ def history(service: HabitService, owner_id: str, now: datetime) -> dict[str, An
                 "id": f"habit-{index + 1}",
                 "name": " ".join(habit.name.split()),
                 "glyph": _GLYPHS[index % len(_GLYPHS)],
-                "done": _completions(service, habit, now),
+                "done": [_written(done) for done in habit.done],
             }
             for index, habit in enumerate(habits)
         ],
     }
 
 
-def _completions(service: HabitService, habit: Habit, now: datetime) -> list[str]:
-    """List when a habit was completed, oldest first."""
-    return [
-        _instant(event.occurred_at)
-        for event in service.list_events(owner_id=habit.owner_id, habit_id=habit.id)
-        if event.kind is EventKind.COMPLETION and now - _SPAN < event.occurred_at <= now
-    ]
+def _written(done: date) -> str:
+    """Write a moment in UTC, for the page to turn into the viewer's day.
 
-
-def _instant(moment: datetime) -> str:
-    """Write a moment in UTC, for the page to turn into the viewer's day."""
-    return f"{moment.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}"
+    A plain date stays one: the page draws it on that day for every viewer.
+    """
+    if isinstance(done, datetime):
+        return f"{done.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}"
+    return done.isoformat()
